@@ -1,0 +1,320 @@
+// =============================================================================
+// VNUA SPORTS - Hệ thống quản lý và đặt lịch thuê sân bóng đá
+// Prisma Schema (PostgreSQL)
+// =============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  // Lưu ý Prisma 7+: URL kết nối được khai báo trong prisma.config.ts (env DATABASE_URL).
+  // Nếu nhóm dùng Prisma 6 trở xuống, hãy bỏ comment dòng dưới:
+  // url      = env("DATABASE_URL")
+}
+
+// =============================================================================
+// ENUMS (Định nghĩa các tập giá trị nghiệp vụ chuẩn)
+// =============================================================================
+
+enum Role {
+  CUSTOMER // Khách hàng (đặt sân, thanh toán, xem lịch sử)
+  STAFF    // Nhân viên trực sân (check-in, khóa bảo trì, xác nhận thu tiền mặt)
+  OWNER    // Chủ sân (cấu hình giá/dịch vụ, thống kê doanh thu & tỷ lệ lấp đầy)
+}
+
+enum FieldType {
+  FIELD_5  // Sân 5 người
+  FIELD_7  // Sân 7 người
+  FIELD_11 // Sân 11 người
+}
+
+enum FieldStatus {
+  ACTIVE      // Đang hoạt động bình thường
+  MAINTENANCE // Đang bảo trì toàn sân
+  INACTIVE    // Ngừng khai thác
+}
+
+enum SessionType {
+  MORNING   // Buổi Sáng
+  AFTERNOON // Buổi Chiều
+  EVENING   // Buổi Tối
+}
+
+enum SlotType {
+  NORMAL // Giờ thường
+  PEAK   // Giờ vàng (cao điểm)
+}
+
+enum DayType {
+  WEEKDAY // Thứ 2 - Thứ 6
+  WEEKEND // Thứ 7 - Chủ nhật
+}
+
+enum BookingStatus {
+  TEMP_LOCKED  // Tạm khóa (giữ slot tối đa 10 phút chờ thanh toán QR)
+  PENDING_CASH // Đã đặt - Chờ thanh toán tiền mặt tại sân
+  CONFIRMED    // Đã đặt - Đã thanh toán cọc hoặc toàn bộ qua QR
+  IN_USE       // Đang sử dụng - Nhân viên đã check-in nhận sân
+  COMPLETED    // Hoàn thành - Đã đá xong & tất toán
+  CANCELLED    // Đã hủy
+  EXPIRED      // Hết hạn tạm khóa sau 10 phút chưa thanh toán QR
+}
+
+enum PaymentMethod {
+  QR_TRANSFER // Chuyển khoản qua mã QR
+  CASH        // Thanh toán tiền mặt tại sân
+}
+
+enum PaymentStatus {
+  UNPAID       // Chưa thanh toán
+  DEPOSIT_PAID // Đã thanh toán tiền cọc
+  FULLY_PAID   // Đã thanh toán đủ 100%
+  REFUNDED     // Đã hoàn tiền
+}
+
+enum ServiceCategory {
+  DRINK     // Nước uống
+  EQUIPMENT // Áo tập, thuê bóng, dụng cụ
+  OTHER     // Dịch vụ khác
+}
+
+// =============================================================================
+// MODELS
+// =============================================================================
+
+/// Người dùng hệ thống (tách biệt 3 vai trò: CUSTOMER, STAFF, OWNER)
+model User {
+  id           Int      @id @default(autoincrement())
+  fullName     String   @map("full_name")
+  email        String   @unique
+  phone        String   @unique
+  passwordHash String   @map("password_hash")
+  role         Role     @default(CUSTOMER)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Quan hệ
+  bookings            Booking[]          @relation("CustomerBookings")
+  checkedInBookings   Booking[]          @relation("StaffCheckIns")
+  confirmedPayments   Payment[]          @relation("StaffConfirmedPayments")
+  createdMaintenances FieldMaintenance[] @relation("MaintenanceCreatedBy")
+
+  @@map("users")
+}
+
+/// Danh sách sân bóng (VD: Sân cỏ nhân tạo VNUA 1, VNUA 2, Sân trung tâm VNUA)
+model Field {
+  id             Int         @id @default(autoincrement())
+  code           String      @unique // VD: VNUA-01, VNUA-02, VNUA-TT
+  name           String
+  type           FieldType
+  basePrice      Int         @map("base_price") // Giá gốc VNĐ/giờ (300000, 220000, 350000)
+  depositPercent Int         @default(30) @map("deposit_percent") // % tiền cọc mặc định (VD: 30%)
+  description    String?
+  imageUrl       String?     @map("image_url")
+  amenities      String[]    @default([]) // Tiện ích: Đèn LED, Nước uống, Bãi xe...
+  status         FieldStatus @default(ACTIVE)
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  // Quan hệ
+  pricingRules PricingRule[]
+  bookings     Booking[]
+  bookingSlots BookingSlot[]
+  maintenances FieldMaintenance[]
+
+  @@map("fields")
+}
+
+/// Khung giờ cố định phục vụ Ma trận Lịch (Sân x Khung giờ theo Buổi)
+model TimeSlot {
+  id              Int         @id @default(autoincrement())
+  code            String      @unique // VD: SLOT_06_07, SLOT_18_19
+  label           String      // VD: "06:00 - 07:00"
+  startTime       String      @map("start_time") // "06:00"
+  endTime         String      @map("end_time")   // "07:00"
+  durationMinutes Int         @default(60) @map("duration_minutes")
+  session         SessionType // MORNING | AFTERNOON | EVENING
+  slotType        SlotType    @default(NORMAL) @map("slot_type") // NORMAL | PEAK (Giờ vàng)
+  sortOrder       Int         @map("sort_order")
+  isActive        Boolean     @default(true) @map("is_active")
+
+  // Quan hệ
+  bookingSlots BookingSlot[]
+  maintenances FieldMaintenance[]
+
+  @@map("time_slots")
+}
+
+/// Cấu hình giá động theo Ngày (Thứ 2-6 / Thứ 7-CN) và Khung giờ (Thường / Vàng)
+/// Nếu fieldId = null: áp dụng làm hệ số mặc định cho tất cả sân.
+/// Nếu fieldId != null: ghi đè cấu hình riêng cho sân đó (do Chủ sân thiết lập).
+model PricingRule {
+  id            Int      @id @default(autoincrement())
+  fieldId       Int?     @map("field_id")
+  name          String
+  dayType       DayType  @map("day_type")  // WEEKDAY | WEEKEND
+  slotType      SlotType @map("slot_type") // NORMAL | PEAK
+  multiplier    Decimal  @default(1.00) @db.Decimal(4, 2) // VD: 1.00, 1.25, 1.40
+  overridePrice Int?     @map("override_price") // Tùy chọn giá cứng VNĐ/giờ nếu không dùng multiplier
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  // Quan hệ
+  field Field? @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+
+  @@unique([fieldId, dayType, slotType])
+  @@index([dayType, slotType, isActive])
+  @@map("pricing_rules")
+}
+
+/// Dịch vụ phụ đi kèm (nước uống, áo tập, thuê bóng...)
+model Service {
+  id        Int             @id @default(autoincrement())
+  code      String          @unique // VD: SRV_WATER, SRV_BIB, SRV_BALL
+  name      String
+  category  ServiceCategory
+  unit      String          // chai, bộ, quả...
+  price     Int             // Đơn giá VNĐ
+  stock     Int             @default(100)
+  isActive  Boolean         @default(true) @map("is_active")
+  createdAt DateTime        @default(now()) @map("created_at")
+  updatedAt DateTime        @updatedAt @map("updated_at")
+
+  // Quan hệ
+  bookingServices BookingService[]
+
+  @@map("services")
+}
+
+/// Đơn đặt sân chính (chứa mã VNUA-DDMM-XX, thông tin cọc, QR hold, check-in)
+model Booking {
+  id              Int           @id @default(autoincrement())
+  bookingCode     String        @unique @map("booking_code") // VD: VNUA-0712-01
+  userId          Int           @map("user_id")
+  fieldId         Int           @map("field_id")
+  bookingDate     DateTime      @db.Date @map("booking_date")
+  status          BookingStatus @default(TEMP_LOCKED)
+  paymentMethod   PaymentMethod @map("payment_method")
+  paymentStatus   PaymentStatus @default(UNPAID) @map("payment_status")
+  fieldSubtotal   Int           @map("field_subtotal") // Tổng tiền thuê sân
+  serviceSubtotal Int           @default(0) @map("service_subtotal") // Tổng tiền dịch vụ phụ
+  totalAmount     Int           @map("total_amount") // fieldSubtotal + serviceSubtotal
+  depositAmount   Int           @default(0) @map("deposit_amount") // Tiền cọc yêu cầu
+  paidAmount      Int           @default(0) @map("paid_amount") // Số tiền khách đã thanh toán
+  holdExpiresAt   DateTime?     @map("hold_expires_at") // Hết hạn sau 10 phút nếu status = TEMP_LOCKED
+  checkedInAt     DateTime?     @map("checked_in_at")
+  checkedInById   Int?          @map("checked_in_by_id")
+  note            String?
+  cancelReason    String?       @map("cancel_reason")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  // Quan hệ
+  user        User             @relation("CustomerBookings", fields: [userId], references: [id])
+  field       Field            @relation(fields: [fieldId], references: [id])
+  checkedInBy User?            @relation("StaffCheckIns", fields: [checkedInById], references: [id])
+  slots       BookingSlot[]
+  services    BookingService[]
+  payments    Payment[]
+
+  @@index([fieldId, bookingDate, status])
+  @@index([status, holdExpiresAt]) // Tối ưu job quét & nhả slot Tạm khóa quá 10 phút
+  @@index([userId, createdAt])
+  @@map("bookings")
+}
+
+/// Chi tiết từng khung giờ của đơn đặt & Khóa chống trùng lịch ở tầng Database
+model BookingSlot {
+  id          Int      @id @default(autoincrement())
+  bookingId   Int      @map("booking_id")
+  fieldId     Int      @map("field_id")
+  bookingDate DateTime @db.Date @map("booking_date")
+  timeSlotId  Int      @map("time_slot_id")
+  unitPrice   Int      @map("unit_price") // Snapshot giá khung giờ tại thời điểm đặt
+  slotType    SlotType @map("slot_type")  // Snapshot NORMAL | PEAK
+  dayType     DayType  @map("day_type")   // Snapshot WEEKDAY | WEEKEND
+
+  // CƠ CHẾ CHỐNG TRÙNG LỊCH TUYỆT ĐỐI Ở TẦNG DB:
+  // - Khi slot đang giữ/đặt (TEMP_LOCKED, PENDING_CASH, CONFIRMED, IN_USE, COMPLETED):
+  //   activeSlotKey = "${fieldId}_${YYYY-MM-DD}_${timeSlotId}"
+  //   Ràng buộc @unique ngăn 2 transaction đặt trùng cùng 1 sân + ngày + khung giờ (trả P2002 -> HTTP 409).
+  // - Khi đơn CANCELLED hoặc EXPIRED (nhả slot sau 10 phút):
+  //   activeSlotKey được cập nhật về NULL (PostgreSQL cho phép nhiều NULL) -> nhả slot nhưng vẫn giữ lịch sử!
+  activeSlotKey String? @unique @map("active_slot_key")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Quan hệ
+  booking  Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  field    Field    @relation(fields: [fieldId], references: [id])
+  timeSlot TimeSlot @relation(fields: [timeSlotId], references: [id])
+
+  @@index([fieldId, bookingDate, timeSlotId])
+  @@index([bookingId])
+  @@map("booking_slots")
+}
+
+/// Chi tiết dịch vụ phụ đính kèm trong mỗi đơn đặt sân
+model BookingService {
+  id        Int @id @default(autoincrement())
+  bookingId Int @map("booking_id")
+  serviceId Int @map("service_id")
+  quantity  Int
+  unitPrice Int @map("unit_price") // Snapshot đơn giá tại thời điểm đặt
+  subtotal  Int // quantity * unitPrice
+
+  // Quan hệ
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  service Service @relation(fields: [serviceId], references: [id])
+
+  @@unique([bookingId, serviceId])
+  @@map("booking_services")
+}
+
+/// Lịch sử giao dịch thanh toán (QR cọc / QR toàn bộ / Tiền mặt do Nhân viên xác nhận)
+model Payment {
+  id             Int           @id @default(autoincrement())
+  bookingId      Int           @map("booking_id")
+  amount         Int           // Số tiền đã thu (VNĐ)
+  method         PaymentMethod
+  isDeposit      Boolean       @default(false) @map("is_deposit")
+  isSimulated    Boolean       @default(false) @map("is_simulated") // Hỗ trợ nút "Mô phỏng thanh toán QR thành công"
+  transactionRef String?       @unique @map("transaction_ref")
+  confirmedById  Int?          @map("confirmed_by_id") // Nhân viên xác nhận thu tiền mặt tại sân
+  paidAt         DateTime      @default(now()) @map("paid_at")
+  note           String?
+
+  // Quan hệ
+  booking     Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  confirmedBy User?   @relation("StaffConfirmedPayments", fields: [confirmedById], references: [id])
+
+  @@index([bookingId])
+  @@index([paidAt])
+  @@map("payments")
+}
+
+/// Lịch khóa bảo trì sân theo ngày hoặc từng khung giờ cụ thể (do Nhân viên / Chủ sân tạo)
+model FieldMaintenance {
+  id              Int      @id @default(autoincrement())
+  fieldId         Int      @map("field_id")
+  maintenanceDate DateTime @db.Date @map("maintenance_date")
+  timeSlotId      Int?     @map("time_slot_id") // NULL = khóa bảo trì cả ngày; có ID = khóa đúng khung giờ đó
+  reason          String
+  isActive        Boolean  @default(true) @map("is_active")
+  createdById     Int      @map("created_by_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  // Quan hệ
+  field     Field     @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  timeSlot  TimeSlot? @relation(fields: [timeSlotId], references: [id])
+  createdBy User      @relation("MaintenanceCreatedBy", fields: [createdById], references: [id])
+
+  @@index([fieldId, maintenanceDate, isActive])
+  @@map("field_maintenances")
+}
