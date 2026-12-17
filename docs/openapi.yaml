@@ -574,7 +574,7 @@ paths:
         Tạo đơn đặt sân cho khách hàng hoặc đặt tại quầy bởi nhân viên/chủ sân.
         - Kiểm tra khung giờ hợp lệ (`06:00 - 22:00`, `minutes >= 60`, bội số `30`).
         - Nếu chọn `AT_FIELD` (`Tại sân`): tạo đơn ở trạng thái `PENDING_CONFIRMATION`, `paid = 0`.
-        - Nếu chọn `QR_TRANSFER` (`QR`): tạo đơn chờ/đã xác nhận tùy luồng thanh toán (có thể gọi `/bookings/{code}/simulate-qr` để xác nhận cọc `30%`).
+        - Nếu chọn `QR_TRANSFER` (`QR`): tạo đơn ở trạng thái tạm khóa `TEMP_LOCKED` với `holdExpiresAt = now + 10 phút` để giữ slot chờ thanh toán QR; sau khi gọi `/bookings/{code}/simulate-qr` (hoặc callback thanh toán) chuyển thành `CONFIRMED`. Nếu quá `holdExpiresAt` chưa thanh toán, worker/cronjob tự động chuyển đơn sang `EXPIRED` và mở lại slot.
         - Nếu bất kỳ slot 30 phút nào trong khoảng đặt đã có người giữ hoặc sân đang bảo trì, server phải trả về `409 Conflict` (tương thích kiểm thử tải `tests/concurrency-k6/booking-conflict.js`).
       operationId: createBooking
       security:
@@ -1443,13 +1443,24 @@ components:
 
     BookingStatus:
       type: string
+      description: |
+        - `TEMP_LOCKED`: Tạm khóa giữ chỗ tối đa 10 phút chờ thanh toán QR
+        - `PENDING_CONFIRMATION`: Chờ xác nhận (đặt cọc tại sân)
+        - `CONFIRMED`: Đã xác nhận & đã đặt cọc
+        - `IN_USE`: Đang sử dụng (đã check-in)
+        - `PENDING_PAYMENT`: Đã trả sân, chờ thu đủ tiền còn lại
+        - `COMPLETED`: Hoàn thành & đã thanh toán đủ
+        - `CANCELLED`: Đã hủy bởi khách hàng hoặc nhân viên/chủ sân
+        - `EXPIRED`: Hết hạn tạm khóa (worker tự động hủy & giải phóng slot)
       enum:
+        - TEMP_LOCKED
         - PENDING_CONFIRMATION
         - CONFIRMED
         - IN_USE
         - PENDING_PAYMENT
         - COMPLETED
         - CANCELLED
+        - EXPIRED
       example: CONFIRMED
 
     PaymentStatus:
@@ -1563,6 +1574,17 @@ components:
           example: 139500
         bill:
           $ref: '#/components/schemas/Bill'
+        holdExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Thời điểm hết hạn giữ chỗ tạm khóa (chỉ có khi `status = TEMP_LOCKED`)
+          example: '2026-12-17T07:40:00.000Z'
+        cancelReason:
+          type: string
+          nullable: true
+          description: Lý do hủy hoặc hết hạn tạm khóa
+          example: Hết thời gian giữ chỗ QR (10 phút)
         createdAt:
           type: string
           format: date-time

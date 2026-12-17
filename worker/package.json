@@ -1,0 +1,15 @@
+{
+  "name": "vnua-sports-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Worker/cronjob giải phóng slot của đơn tạm khóa (TEMP_LOCKED) quá hạn cho VNUA Sports",
+  "scripts": {
+    "start": "node src/index.js",
+    "run:once": "node src/index.js --once",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  }
+}

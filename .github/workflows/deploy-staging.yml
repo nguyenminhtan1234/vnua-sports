@@ -1,0 +1,79 @@
+name: Deploy Staging
+
+on:
+  push:
+    branches:
+      - staging
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify Spec, Worker & Compose
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validate OpenAPI contract
+        run: node scripts/validate-openapi.mjs
+
+      - name: Run worker tests (slot release & expiry safety)
+        run: node --test worker/test/*.test.js
+
+      - name: Validate Docker Compose staging config
+        run: docker compose -f docker-compose.yml -f docker-compose.staging.yml config -q
+
+  deploy-staging:
+    name: Deploy to Staging VPS
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Validate required staging secrets
+        env:
+          STAGING_HOST: ${{ secrets.STAGING_HOST }}
+          STAGING_USER: ${{ secrets.STAGING_USER }}
+          STAGING_SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          STAGING_APP_DIR: ${{ secrets.STAGING_APP_DIR }}
+        run: |
+          for var in STAGING_HOST STAGING_USER STAGING_SSH_KEY STAGING_APP_DIR; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Missing required GitHub Secret: $var"
+              exit 1
+            fi
+          done
+
+      - name: Pull latest staging and restart containers via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.STAGING_HOST }}
+          port: ${{ secrets.STAGING_PORT || 22 }}
+          username: ${{ secrets.STAGING_USER }}
+          key: ${{ secrets.STAGING_SSH_KEY }}
+          script_stop: true
+          script: |
+            set -euo pipefail
+            cd "${{ secrets.STAGING_APP_DIR }}"
+            git fetch origin staging
+            git checkout staging
+            git reset --hard origin/staging
+
+            if [ -f .env.staging ]; then
+              ENV_FLAG="--env-file .env.staging"
+            else
+              echo "Cảnh báo: Không tìm thấy .env.staging, dùng giá trị mặc định."
+              ENV_FLAG=""
+            fi
+
+            docker compose $ENV_FLAG -f docker-compose.yml -f docker-compose.staging.yml pull --ignore-buildable
+            docker compose $ENV_FLAG -f docker-compose.yml -f docker-compose.staging.yml up -d --build --remove-orphans
+            docker compose $ENV_FLAG -f docker-compose.yml -f docker-compose.staging.yml ps
