@@ -1,0 +1,1620 @@
+openapi: 3.0.3
+info:
+  title: VNUA Sports API
+  version: 1.0.0
+  description: |
+    Đặc tả API chuẩn OpenAPI 3.0 cho hệ thống quản lý và đặt lịch thuê sân bóng đá **VNUA Sports**.
+
+    Tài liệu này làm hợp đồng tích hợp giữa **Frontend** (`frontend/`) và **Backend** (`backend/`), hỗ trợ đầy đủ 3 vai trò:
+    - **CUSTOMER** (Khách hàng): Tìm sân, xem lịch trống theo khung 30 phút (`06:00 - 22:00`), đặt sân + dịch vụ đi kèm, thanh toán cọc 30% (tại sân hoặc QR), theo dõi và hủy lịch trước giờ chơi.
+    - **STAFF** (Nhân viên): Toàn quyền xem & tạo đơn tại quầy, xác nhận lịch, nhận cọc, nhận sân (check-in), thêm dịch vụ phát sinh khi đang chơi, trả sân (check-out), thu đủ tiền, hủy lịch, bật/tắt bảo trì sân và quản lý danh mục dịch vụ.
+    - **OWNER** (Chủ sân): Toàn quyền của `STAFF`, cộng thêm tạo/sửa sân bóng (5, 7, 11 người), cấu hình 6 mức đơn giá theo khung giờ/ngày trong tuần và xem thống kê theo ngày/tháng.
+
+    ### Quy tắc nghiệp vụ cốt lõi
+    - **Khung giờ hoạt động:** `06:00` đến `22:00`, chia bước `30 phút` (`hour` từ `6` đến `21.5`, bước `0.5`).
+    - **Thời lượng đặt tối thiểu:** `60 phút`, bội số của `30 phút` (`60, 90, 120, ...`).
+    - **Bảng giá 6 khung:** Mỗi sân có 6 đơn giá theo giờ (`1.000đ` – `100.000.000đ`, bước `1.000đ`):
+      - Thứ 2 – Thứ 6: `06:00–16:00`, `16:00–18:00`, `18:00–22:00`
+      - Thứ 7 – Chủ nhật: `06:00–16:00`, `16:00–18:00`, `18:00–22:00`
+    - **Tiền đặt cọc:** `30%` tổng tiền sân và dịch vụ đặt trước (`Math.round(total * 0.3)`). Dịch vụ phát sinh khi đang sử dụng làm tăng `total` nhưng không thay đổi tiền cọc ban đầu.
+    - **Chống trùng lịch (Concurrency):** Các yêu cầu đặt cùng sân, cùng ngày có khung giờ giao nhau hoặc sân đang bảo trì phải trả về `409 Conflict`.
+  contact:
+    name: VNUA Sports Team
+
+servers:
+  - url: http://localhost:5000/api
+    description: Local Development Server
+  - url: https://api-staging.vnuasports.vn/api
+    description: Staging Server
+
+tags:
+  - name: Health
+    description: Kiểm tra tình trạng hoạt động của hệ thống
+  - name: Auth
+    description: Đăng ký, đăng nhập và thông tin người dùng (JWT)
+  - name: Fields
+    description: Tra cứu sân bóng, ma trận lịch trống, quản lý sân & bảng giá
+  - name: Services
+    description: Danh mục dịch vụ đi kèm (nước uống, áo tập, thuê bóng...)
+  - name: Bookings
+    description: Đặt sân, mô phỏng thanh toán QR, xem phiếu và hủy lịch
+  - name: Staff Operations
+    description: Nghiệp vụ vận hành tại sân (xác nhận, nhận cọc, check-in, phát sinh, check-out, thu tiền)
+  - name: Reports
+    description: Báo cáo thống kê lượt đặt và tình trạng sân (Chủ sân)
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Kiểm tra trạng thái API
+      operationId: getHealth
+      responses:
+        '200':
+          description: Hệ thống hoạt động bình thường
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          service:
+                            type: string
+                            example: vnua-sports-backend
+                          timestamp:
+                            type: string
+                            format: date-time
+                            example: '2026-12-17T07:30:00.000Z'
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Đăng ký tài khoản khách hàng
+      operationId: register
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Đăng ký thành công
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AuthPayload'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Đăng nhập tài khoản
+      description: Hỗ trợ tài khoản mẫu `OWNER` (`owner@vnuasports.vn`), `STAFF` (`staff@vnuasports.vn`), `CUSTOMER` (`sinhvien1@vnua.edu.vn`).
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Đăng nhập thành công, trả về JWT access token
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AuthPayload'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Lấy thông tin tài khoản hiện tại
+      operationId: getCurrentUser
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thông tin người dùng đang đăng nhập
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /fields:
+    get:
+      tags: [Fields]
+      summary: Lấy danh sách sân bóng
+      description: |
+        Trả về danh sách sân bóng (trang chủ / quản lý). Nếu truyền `date`, `hour` và `duration`, API tính kèm số khung giờ còn có thể đặt trong ngày (`availableHours`) và đơn giá áp dụng tại giờ đó (`appliedRate`).
+      operationId: listFields
+      parameters:
+        - name: players
+          in: query
+          description: Lọc theo loại sân (`5`, `7`, `11`). Bỏ qua hoặc `0` để lấy tất cả.
+          schema:
+            type: integer
+            enum: [5, 7, 11]
+        - name: date
+          in: query
+          description: Ngày chơi dự kiến (`YYYY-MM-DD`) để tính khung giờ trống.
+          schema:
+            type: string
+            format: date
+            example: '2026-12-20'
+        - name: hour
+          in: query
+          description: Giờ bắt đầu dự kiến (`6` đến `21`, bước `0.5`). Ví dụ `18.5` là `18:30`.
+          schema:
+            type: number
+            format: float
+            example: 18
+        - name: duration
+          in: query
+          description: Thời lượng dự kiến (phút), tối thiểu `60`, bước `30`.
+          schema:
+            type: integer
+            minimum: 60
+            multipleOf: 30
+            default: 60
+      responses:
+        '200':
+          description: Danh sách sân bóng
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/FieldSummary'
+    post:
+      tags: [Fields]
+      summary: Thêm sân bóng mới (Chỉ Chủ sân)
+      operationId: createField
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertFieldRequest'
+      responses:
+        '201':
+          description: Tạo sân thành công
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Field'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /fields/schedule:
+    get:
+      tags: [Fields]
+      summary: Lấy ma trận lịch sân theo ngày
+      description: |
+        Trả về trạng thái 32 slot (mỗi slot 30 phút từ `06:00` đến `22:00`) cho toàn bộ sân vào một ngày cụ thể:
+        - `0` (`AVAILABLE`): Còn trống
+        - `1` (`BOOKED`): Đã đặt (`PENDING_CONFIRMATION` hoặc `CONFIRMED`)
+        - `2` (`MAINTENANCE`): Bảo trì
+        - `3` (`IN_USE`): Đang sử dụng
+        - `4` (`PAST`): Đã qua thời điểm hiện tại
+      operationId: getScheduleMatrix
+      parameters:
+        - name: date
+          in: query
+          required: true
+          description: Ngày cần xem lịch (`YYYY-MM-DD`).
+          schema:
+            type: string
+            format: date
+            example: '2026-12-20'
+        - name: players
+          in: query
+          description: Tùy chọn lọc theo loại sân (`5`, `7`, `11`).
+          schema:
+            type: integer
+            enum: [5, 7, 11]
+      responses:
+        '200':
+          description: Ma trận lịch sân theo ngày
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ScheduleMatrixResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+
+  /fields/{id}:
+    get:
+      tags: [Fields]
+      summary: Lấy chi tiết sân bóng & bảng giá
+      operationId: getFieldById
+      parameters:
+        - $ref: '#/components/parameters/FieldIdPath'
+        - name: date
+          in: query
+          description: Nếu truyền `date` & `duration`, trả về danh sách `availableHours` có thể đặt.
+          schema:
+            type: string
+            format: date
+        - name: duration
+          in: query
+          schema:
+            type: integer
+            minimum: 60
+            multipleOf: 30
+            default: 60
+      responses:
+        '200':
+          description: Thông tin chi tiết sân bóng
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Field'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+    patch:
+      tags: [Fields]
+      summary: Cập nhật thông tin sân bóng (Chỉ Chủ sân)
+      operationId: updateField
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/FieldIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertFieldRequest'
+      responses:
+        '200':
+          description: Cập nhật sân thành công
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Field'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /fields/{id}/maintenance:
+    patch:
+      tags: [Fields]
+      summary: Bật hoặc tắt chế độ bảo trì sân (Nhân viên / Chủ sân)
+      description: Bảo trì ngăn tạo đơn đặt mới trên sân này; các đơn đã có trước đó vẫn được giữ nguyên.
+      operationId: toggleFieldMaintenance
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/FieldIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [maintenance]
+              properties:
+                maintenance:
+                  type: boolean
+                  example: true
+      responses:
+        '200':
+          description: Cập nhật trạng thái bảo trì thành công
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Field'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /fields/{id}/rates:
+    put:
+      tags: [Fields]
+      summary: Cập nhật bảng giá 6 khung giờ của sân (Chỉ Chủ sân)
+      description: |
+        Mỗi giá phải nằm trong khoảng `1.000đ` đến `100.000.000đ` và là bội số của `1.000đ`.
+        Các đơn đặt đã tạo trước thời điểm cập nhật vẫn giữ nguyên giá cũ (snapshot trong `bill`).
+      operationId: updateFieldRates
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/FieldIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rates]
+              properties:
+                rates:
+                  $ref: '#/components/schemas/FieldRatesArray'
+      responses:
+        '200':
+          description: Lưu bảng giá thành công
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Field'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /services:
+    get:
+      tags: [Services]
+      summary: Lấy danh sách dịch vụ đi kèm
+      operationId: listServices
+      responses:
+        '200':
+          description: Danh sách dịch vụ
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Service'
+    post:
+      tags: [Services]
+      summary: Thêm dịch vụ mới (Nhân viên / Chủ sân)
+      operationId: createService
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertServiceRequest'
+      responses:
+        '201':
+          description: Thêm dịch vụ thành công
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Service'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /services/{id}:
+    patch:
+      tags: [Services]
+      summary: Cập nhật tên hoặc đơn giá dịch vụ (Nhân viên / Chủ sân)
+      operationId: updateService
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertServiceRequest'
+      responses:
+        '200':
+          description: Cập nhật dịch vụ thành công
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Service'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /bookings:
+    get:
+      tags: [Bookings]
+      summary: Lấy toàn bộ danh sách lịch đặt (Nhân viên / Chủ sân)
+      operationId: listAllBookings
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingGroupQuery'
+        - name: date
+          in: query
+          description: Lọc theo ngày chơi (`YYYY-MM-DD`).
+          schema:
+            type: string
+            format: date
+        - name: fieldId
+          in: query
+          description: Lọc theo mã sân.
+          schema:
+            type: integer
+        - name: status
+          in: query
+          description: Lọc theo trạng thái đơn.
+          schema:
+            $ref: '#/components/schemas/BookingStatus'
+      responses:
+        '200':
+          description: Danh sách lịch đặt toàn hệ thống
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+    post:
+      tags: [Bookings]
+      summary: Tạo đơn đặt sân mới (Chống trùng lịch)
+      description: |
+        Tạo đơn đặt sân cho khách hàng hoặc đặt tại quầy bởi nhân viên/chủ sân.
+        - Kiểm tra khung giờ hợp lệ (`06:00 - 22:00`, `minutes >= 60`, bội số `30`).
+        - Nếu chọn `AT_FIELD` (`Tại sân`): tạo đơn ở trạng thái `PENDING_CONFIRMATION`, `paid = 0`.
+        - Nếu chọn `QR_TRANSFER` (`QR`): tạo đơn chờ/đã xác nhận tùy luồng thanh toán (có thể gọi `/bookings/{code}/simulate-qr` để xác nhận cọc `30%`).
+        - Nếu bất kỳ slot 30 phút nào trong khoảng đặt đã có người giữ hoặc sân đang bảo trì, server phải trả về `409 Conflict` (tương thích kiểm thử tải `tests/concurrency-k6/booking-conflict.js`).
+      operationId: createBooking
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookingRequest'
+      responses:
+        '201':
+          description: Tạo đơn đặt sân thành công
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Booking'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /bookings/my:
+    get:
+      tags: [Bookings]
+      summary: Lấy danh sách lịch đặt của tôi
+      description: Trả về các đơn thuộc tài khoản hiện tại. Sắp xếp tăng dần theo giờ chơi khi `group=next`, giảm dần ở các nhóm còn lại.
+      operationId: listMyBookings
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingGroupQuery'
+      responses:
+        '200':
+          description: Danh sách lịch đặt cá nhân
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /bookings/{code}:
+    get:
+      tags: [Bookings]
+      summary: Xem chi tiết phiếu đặt sân theo mã đơn
+      description: Khách hàng chỉ xem được đơn của mình; Nhân viên/Chủ sân xem được mọi đơn.
+      operationId: getBookingByCode
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingCodePath'
+      responses:
+        '200':
+          description: Chi tiết phiếu đặt sân
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /bookings/{code}/simulate-qr:
+    post:
+      tags: [Bookings]
+      summary: Mô phỏng xác nhận đặt cọc qua QR
+      description: Chuyển trạng thái đơn sang `CONFIRMED`, ghi nhận `paid = bill.deposit` (30% tổng tiền ban đầu).
+      operationId: simulateQrDeposit
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingCodePath'
+      responses:
+        '200':
+          description: Đặt cọc QR thành công
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /bookings/{code}/cancel:
+    post:
+      tags: [Bookings]
+      summary: Hủy lịch đặt sân
+      description: |
+        - Chuyển trạng thái đơn sang `CANCELLED` và giải phóng khung giờ trên lịch.
+        - **Khách hàng:** chỉ được hủy trước giờ bắt đầu chơi khi đơn chưa nhận sân (`IN_USE`), chưa chờ thanh toán (`PENDING_PAYMENT`) và chưa hoàn thành (`COMPLETED`).
+        - **Nhân viên / Chủ sân:** có thể hủy đơn chưa nhận sân và chưa thanh toán đủ.
+      operationId: cancelBooking
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingCodePath'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  example: Khách thay đổi kế hoạch
+      responses:
+        '200':
+          description: Hủy lịch thành công
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /bookings/{code}/confirm:
+    patch:
+      tags: [Staff Operations]
+      summary: Xác nhận lịch đặt (Nhân viên / Chủ sân)
+      description: Chuyển trạng thái từ `PENDING_CONFIRMATION` sang `CONFIRMED`.
+      operationId: confirmBooking
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingCodePath'
+      responses:
+        '200':
+          description: Xác nhận lịch thành công
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /bookings/{code}/deposit:
+    patch:
+      tags: [Staff Operations]
+      summary: Ghi nhận đã thu tiền cọc tại sân (Nhân viên / Chủ sân)
+      description: Cập nhật `paid = bill.deposit` (30% tổng tiền ban đầu).
+      operationId: collectDeposit
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingCodePath'
+      responses:
+        '200':
+          description: Đã ghi nhận tiền cọc
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /bookings/{code}/check-in:
+    patch:
+      tags: [Staff Operations]
+      summary: Nhận sân / Check-in (Nhân viên / Chủ sân)
+      description: |
+        Chuyển đơn sang `IN_USE`. Yêu cầu:
+        1. Trạng thái hiện tại là `CONFIRMED`
+        2. Đã đặt cọc (`paid >= bill.deposit`)
+        3. Đúng ngày chơi hôm nay và chưa quá giờ kết thúc
+        4. Sân đó hiện không có đơn nào khác ở trạng thái `IN_USE`
+      operationId: checkInBooking
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingCodePath'
+      responses:
+        '200':
+          description: Nhận sân thành công
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /bookings/{code}/extras:
+    put:
+      tags: [Staff Operations]
+      summary: Cập nhật dịch vụ phát sinh khi đang sử dụng sân (Nhân viên / Chủ sân)
+      description: |
+        Chỉ áp dụng khi đơn đang ở trạng thái `IN_USE` và chưa thanh toán đủ.
+        Tính lại `bill.total = sum(bill.lines) + sum(added)`, giữ nguyên `bill.deposit` và `paid`.
+      operationId: updateBookingExtras
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingCodePath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/BookingServiceInput'
+      responses:
+        '200':
+          description: Cập nhật dịch vụ phát sinh thành công
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Booking'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /bookings/{code}/check-out:
+    patch:
+      tags: [Staff Operations]
+      summary: Trả sân / Check-out (Nhân viên / Chủ sân)
+      description: |
+        Chuyển đơn từ `IN_USE` sang `COMPLETED` nếu đã thanh toán đủ, hoặc `PENDING_PAYMENT` nếu còn số dư chưa thu. Sau khi trả sân sẽ khóa chỉnh sửa dịch vụ phát sinh.
+      operationId: checkOutBooking
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingCodePath'
+      responses:
+        '200':
+          description: Trả sân thành công
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /bookings/{code}/collect-payment:
+    patch:
+      tags: [Staff Operations]
+      summary: Thu đủ tiền còn lại và hoàn thành đơn (Nhân viên / Chủ sân)
+      description: Cập nhật `paid = bill.total` và chuyển trạng thái đơn sang `COMPLETED`.
+      operationId: collectRemainingPayment
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingCodePath'
+      responses:
+        '200':
+          description: Thu đủ tiền thành công
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /reports/overview:
+    get:
+      tags: [Reports]
+      summary: Thống kê hoạt động theo ngày hoặc tháng (Chỉ Chủ sân)
+      description: |
+        Trả về số lượt đặt trong kỳ (không tính đơn `CANCELLED`), số sân đang sử dụng hiện tại trên tổng số sân, danh sách các đơn gần nhất trong kỳ và tình trạng từng sân hôm nay.
+      operationId: getReportOverview
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: period
+          in: query
+          required: true
+          description: Kỳ thống kê (`day` hoặc `month`).
+          schema:
+            type: string
+            enum: [day, month]
+            default: day
+        - name: date
+          in: query
+          required: true
+          description: Giá trị ngày (`YYYY-MM-DD` khi `period=day`) hoặc tháng (`YYYY-MM` khi `period=month`).
+          schema:
+            type: string
+            example: '2026-12-17'
+      responses:
+        '200':
+          description: Dữ liệu thống kê theo kỳ
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ReportOverview'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    FieldIdPath:
+      name: id
+      in: path
+      required: true
+      description: ID sân bóng
+      schema:
+        type: integer
+        example: 1
+    BookingCodePath:
+      name: code
+      in: path
+      required: true
+      description: Mã đơn đặt sân (ví dụ `VNUA-1001`)
+      schema:
+        type: string
+        example: VNUA-1001
+    BookingGroupQuery:
+      name: group
+      in: query
+      description: Nhóm lọc đơn theo giao diện `my-bookings.html` / `admin.html`
+      schema:
+        type: string
+        enum: [all, next, playing, checkout, history, cancelled]
+        default: all
+
+  responses:
+    ValidationError:
+      description: Dữ liệu đầu vào không hợp lệ
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            message: Dữ liệu đầu vào không hợp lệ
+            error:
+              code: VALIDATION_ERROR
+              details:
+                - field: minutes
+                  message: Thời lượng tối thiểu là 60 phút và phải là bội số của 30 phút
+    UnauthorizedError:
+      description: Chưa đăng nhập hoặc token không hợp lệ / hết hạn
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            message: Vui lòng đăng nhập để tiếp tục
+            error:
+              code: UNAUTHORIZED
+    ForbiddenError:
+      description: Không có quyền thực hiện thao tác này
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            message: Bạn không có quyền thực hiện thao tác này
+            error:
+              code: FORBIDDEN
+    NotFoundError:
+      description: Không tìm thấy tài nguyên
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            message: Không tìm thấy dữ liệu yêu cầu
+            error:
+              code: NOT_FOUND
+    ConflictError:
+      description: Xung đột dữ liệu hoặc trùng lịch đặt sân
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            message: Khung giờ này đã có người đặt hoặc không còn trống. Vui lòng chọn giờ khác.
+            error:
+              code: BOOKING_CONFLICT
+
+  schemas:
+    ApiResponseBase:
+      type: object
+      required: [success]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Thành công
+
+    ErrorResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field:
+                    type: string
+                  message:
+                    type: string
+
+    UserRole:
+      type: string
+      enum: [CUSTOMER, STAFF, OWNER]
+      example: CUSTOMER
+
+    User:
+      type: object
+      required: [id, name, email, role]
+      properties:
+        id:
+          type: integer
+          example: 3
+        name:
+          type: string
+          example: Nguyễn Minh Anh
+        email:
+          type: string
+          format: email
+          example: sinhvien1@vnua.edu.vn
+        phone:
+          type: string
+          nullable: true
+          example: '0900000000'
+        role:
+          $ref: '#/components/schemas/UserRole'
+
+    RegisterRequest:
+      type: object
+      required: [name, email, password]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          example: Nguyễn Minh Anh
+        email:
+          type: string
+          format: email
+          example: sinhvien2@vnua.edu.vn
+        password:
+          type: string
+          format: password
+          minLength: 6
+          example: User@123
+        phone:
+          type: string
+          example: '0912345678'
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: sinhvien1@vnua.edu.vn
+        password:
+          type: string
+          format: password
+          example: User@123
+
+    AuthPayload:
+      type: object
+      required: [accessToken, user]
+      properties:
+        accessToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        user:
+          $ref: '#/components/schemas/User'
+
+    FieldRatesArray:
+      type: array
+      description: |
+        Mảng đúng 6 đơn giá theo giờ (VND):
+        `[0] T2-T6 06:00-16:00`, `[1] T2-T6 16:00-18:00`, `[2] T2-T6 18:00-22:00`,
+        `[3] T7-CN 06:00-16:00`, `[4] T7-CN 16:00-18:00`, `[5] T7-CN 18:00-22:00`.
+      minItems: 6
+      maxItems: 6
+      items:
+        type: integer
+        minimum: 1000
+        maximum: 100000000
+        multipleOf: 1000
+      example: [200000, 250000, 300000, 250000, 300000, 400000]
+
+    Field:
+      type: object
+      required: [id, name, players, address, rates, maintenance]
+      properties:
+        id:
+          type: integer
+          example: 1
+        name:
+          type: string
+          example: Sân cỏ nhân tạo VNUA 1
+        players:
+          type: integer
+          enum: [5, 7, 11]
+          example: 7
+        address:
+          type: string
+          example: Khu liên hợp thể thao VNUA
+        distance:
+          type: integer
+          description: Khoảng cách ước tính (mét)
+          example: 200
+        rates:
+          $ref: '#/components/schemas/FieldRatesArray'
+        rating:
+          type: number
+          format: float
+          example: 4.9
+        reviews:
+          type: integer
+          example: 128
+        maintenance:
+          type: boolean
+          example: false
+        availableHours:
+          type: array
+          description: Danh sách giờ bắt đầu còn trống (chỉ trả về khi truyền `date` & `duration`)
+          items:
+            type: number
+            format: float
+          example: [6, 6.5, 18, 19.5]
+
+    FieldSummary:
+      allOf:
+        - $ref: '#/components/schemas/Field'
+        - type: object
+          properties:
+            availableSlotCount:
+              type: integer
+              description: Số khung giờ có thể đặt trong ngày được lọc
+              example: 12
+            appliedRate:
+              type: integer
+              description: Đơn giá/giờ tại khung giờ được lọc
+              example: 300000
+
+    UpsertFieldRequest:
+      type: object
+      required: [name, players, address]
+      properties:
+        name:
+          type: string
+          example: Sân cỏ nhân tạo VNUA 5
+        players:
+          type: integer
+          enum: [5, 7, 11]
+          example: 7
+        address:
+          type: string
+          example: Khu liên hợp thể thao VNUA
+        distance:
+          type: integer
+          minimum: 0
+          example: 300
+        rates:
+          $ref: '#/components/schemas/FieldRatesArray'
+
+    SlotState:
+      type: integer
+      description: |
+        `0`: Còn trống (`AVAILABLE`),
+        `1`: Đã đặt (`BOOKED`),
+        `2`: Bảo trì (`MAINTENANCE`),
+        `3`: Đang sử dụng (`IN_USE`),
+        `4`: Đã qua (`PAST`)
+      enum: [0, 1, 2, 3, 4]
+
+    ScheduleSlot:
+      type: object
+      required: [hour, timeRange, state, stateLabel]
+      properties:
+        hour:
+          type: number
+          format: float
+          example: 17.5
+        timeRange:
+          type: string
+          example: '17:30 – 18:00'
+        state:
+          $ref: '#/components/schemas/SlotState'
+        stateLabel:
+          type: string
+          enum: ['Còn trống', 'Đã đặt', 'Bảo trì', 'Đang sử dụng', 'Đã qua']
+          example: Còn trống
+
+    ScheduleMatrixResponse:
+      type: object
+      required: [date, openHour, closeHour, hourStep, fields]
+      properties:
+        date:
+          type: string
+          format: date
+          example: '2026-12-20'
+        openHour:
+          type: number
+          example: 6
+        closeHour:
+          type: number
+          example: 22
+        hourStep:
+          type: number
+          example: 0.5
+        fields:
+          type: array
+          items:
+            type: object
+            required: [id, name, players, maintenance, slots]
+            properties:
+              id:
+                type: integer
+                example: 1
+              name:
+                type: string
+                example: Sân cỏ nhân tạo VNUA 1
+              players:
+                type: integer
+                enum: [5, 7, 11]
+              maintenance:
+                type: boolean
+              slots:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ScheduleSlot'
+
+    Service:
+      type: object
+      required: [id, name, price]
+      properties:
+        id:
+          type: integer
+          example: 1
+        name:
+          type: string
+          example: Nước uống
+        price:
+          type: integer
+          minimum: 0
+          example: 10000
+
+    UpsertServiceRequest:
+      type: object
+      required: [name, price]
+      properties:
+        name:
+          type: string
+          example: Nước uống
+        price:
+          type: integer
+          minimum: 0
+          example: 10000
+
+    BookingServiceInput:
+      type: object
+      required: [serviceId, count]
+      properties:
+        serviceId:
+          type: integer
+          example: 1
+        count:
+          type: integer
+          minimum: 1
+          maximum: 99
+          example: 2
+
+    BookingExtraItem:
+      type: object
+      required: [serviceId, name, price, count]
+      properties:
+        serviceId:
+          type: integer
+          example: 1
+        name:
+          type: string
+          example: Nước uống
+        price:
+          type: integer
+          example: 10000
+        count:
+          type: integer
+          example: 2
+
+    BillLine:
+      type: object
+      required: [label, cost]
+      properties:
+        label:
+          type: string
+          example: '17:30 – 18:00'
+        cost:
+          type: integer
+          example: 125000
+
+    Bill:
+      type: object
+      required: [lines, added, total, deposit]
+      properties:
+        lines:
+          type: array
+          description: Các dòng tiền sân theo mức giá và dịch vụ đặt trước
+          items:
+            $ref: '#/components/schemas/BillLine'
+        added:
+          type: array
+          description: Dịch vụ phát sinh thêm khi đang sử dụng sân
+          items:
+            $ref: '#/components/schemas/BookingExtraItem'
+        total:
+          type: integer
+          example: 465000
+        deposit:
+          type: integer
+          description: Tiền cọc 30% tính trên hóa đơn đặt trước ban đầu
+          example: 139500
+
+    PaymentMethod:
+      type: string
+      enum: [AT_FIELD, QR_TRANSFER]
+      example: QR_TRANSFER
+
+    BookingStatus:
+      type: string
+      enum:
+        - PENDING_CONFIRMATION
+        - CONFIRMED
+        - IN_USE
+        - PENDING_PAYMENT
+        - COMPLETED
+        - CANCELLED
+      example: CONFIRMED
+
+    PaymentStatus:
+      type: string
+      enum: [UNPAID, DEPOSIT_PAID, PAID]
+      example: DEPOSIT_PAID
+
+    CreateBookingRequest:
+      type: object
+      required: [fieldId, date, hour, minutes, contactName, contactPhone, paymentMethod]
+      properties:
+        fieldId:
+          type: integer
+          example: 1
+        date:
+          type: string
+          format: date
+          example: '2026-12-20'
+        hour:
+          type: number
+          format: float
+          minimum: 6
+          maximum: 21
+          description: Giờ bắt đầu (bước `0.5`, ví dụ `17.5` là `17:30`)
+          example: 17.5
+        minutes:
+          type: integer
+          minimum: 60
+          maximum: 960
+          multipleOf: 30
+          example: 90
+        contactName:
+          type: string
+          example: Nguyễn Minh Anh
+        contactPhone:
+          type: string
+          example: '0900000000'
+        contactEmail:
+          type: string
+          format: email
+          nullable: true
+          example: sinhvien1@vnua.edu.vn
+        extras:
+          type: array
+          items:
+            $ref: '#/components/schemas/BookingServiceInput'
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+
+    Booking:
+      type: object
+      required:
+        - id
+        - code
+        - fieldId
+        - fieldName
+        - date
+        - hour
+        - minutes
+        - contactName
+        - contactPhone
+        - paymentMethod
+        - status
+        - paymentStatus
+        - paid
+        - bill
+      properties:
+        id:
+          type: integer
+          example: 1
+        code:
+          type: string
+          example: VNUA-1001
+        fieldId:
+          type: integer
+          example: 1
+        fieldName:
+          type: string
+          example: Sân cỏ nhân tạo VNUA 1
+        date:
+          type: string
+          format: date
+          example: '2026-12-20'
+        hour:
+          type: number
+          format: float
+          example: 17.5
+        minutes:
+          type: integer
+          example: 90
+        contactName:
+          type: string
+          example: Nguyễn Minh Anh
+        contactPhone:
+          type: string
+          example: '0900000000'
+        contactEmail:
+          type: string
+          format: email
+          nullable: true
+          example: sinhvien1@vnua.edu.vn
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+        status:
+          $ref: '#/components/schemas/BookingStatus'
+        paymentStatus:
+          $ref: '#/components/schemas/PaymentStatus'
+        paid:
+          type: integer
+          description: Số tiền thực tế đã thu (VND)
+          example: 139500
+        bill:
+          $ref: '#/components/schemas/Bill'
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-17T07:30:00.000Z'
+
+    ReportOverview:
+      type: object
+      required: [period, date, totalBookings, fieldsInUse, totalFields, totalRevenue, collectedRevenue, recentBookings, todayFieldStatus]
+      properties:
+        period:
+          type: string
+          enum: [day, month]
+          example: day
+        date:
+          type: string
+          example: '2026-12-17'
+        totalBookings:
+          type: integer
+          description: Tổng số lượt đặt trong kỳ (không tính đơn đã hủy)
+          example: 12
+        fieldsInUse:
+          type: integer
+          description: Số sân đang có đơn `IN_USE` tại thời điểm hiện tại
+          example: 1
+        totalFields:
+          type: integer
+          example: 4
+        totalRevenue:
+          type: integer
+          description: Tổng giá trị hóa đơn trong kỳ (VND)
+          example: 4850000
+        collectedRevenue:
+          type: integer
+          description: Tổng số tiền đã thực thu trong kỳ (VND)
+          example: 3120000
+        recentBookings:
+          type: array
+          description: Tối đa 5 đơn gần nhất trong kỳ
+          items:
+            $ref: '#/components/schemas/Booking'
+        todayFieldStatus:
+          type: array
+          items:
+            type: object
+            required: [fieldId, fieldName, maintenance]
+            properties:
+              fieldId:
+                type: integer
+                example: 1
+              fieldName:
+                type: string
+                example: Sân cỏ nhân tạo VNUA 1
+              maintenance:
+                type: boolean
+                example: false
