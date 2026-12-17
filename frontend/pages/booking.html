@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Đặt sân | VNUA Sports</title>
+    <link rel="stylesheet" href="../css/common.css">
+    <link rel="stylesheet" href="../css/booking.css">
+    <script defer src="../js/common.js"></script>
+    <script defer src="../js/data.js"></script>
+    <script defer src="../js/booking.js"></script>
+</head>
+
+<body data-page="booking">
+    <!-- Đầu và chân trang được tạo trong common.js -->
+    <header></header>
+
+    <main class="content">
+        <h1>Đặt sân</h1>
+        <p class="subtitle">Bước 1 / 2 &nbsp;&nbsp; Thông tin đặt sân</p>
+        <div class="columns">
+            <section class="panel stack">
+                <h2>Người liên hệ</h2>
+                <form id="contact" class="stack">
+                    <label>
+                        <span>Họ và tên</span>
+                        <input
+                            id="name"
+                            autocomplete="name"
+                            placeholder="Nhập họ và tên"
+                            pattern=".*\S.*"
+                            required
+                        >
+                    </label>
+
+                    <label>
+                        <span>Số điện thoại</span>
+                        <input
+                            id="phone"
+                            type="tel"
+                            autocomplete="tel"
+                            placeholder="Nhập số điện thoại nhận xác nhận"
+                            pattern="(0|\+84)[0-9]{9}"
+                            title="Nhập 10 chữ số bắt đầu bằng 0 hoặc dùng đầu số +84"
+                            required
+                        >
+                    </label>
+
+                    <label>
+                        <span>Email (không bắt buộc)</span>
+                        <input
+                            id="email"
+                            type="email"
+                            autocomplete="email"
+                            placeholder="Nhập email của bạn"
+                        >
+                    </label>
+                    <h3>Dịch vụ đi kèm</h3>
+                    <div id="extras" class="services"></div>
+                    <a class="link" href="rules.html">Xem quy định sử dụng</a>
+                </form>
+            </section>
+            <aside class="side stack">
+                <h2>Lịch đặt của bạn</h2>
+                <!-- Thông tin sân do booking.js điền theo lựa chọn trên lịch -->
+                <div id="summary" class="stack"></div>
+                <button class="button" form="contact">Tiếp tục thanh toán</button>
+                <a class="link" href="field-detail.html" data-keep>Quay lại chi tiết sân</a>
+            </aside>
+        </div>
+    </main>
+
+    <footer></footer>
+</body>
+</html>

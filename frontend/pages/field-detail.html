@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Chi tiết sân | VNUA Sports</title>
+    <link rel="stylesheet" href="../css/common.css">
+    <link rel="stylesheet" href="../css/booking.css">
+    <script defer src="../js/common.js"></script>
+    <script defer src="../js/data.js"></script>
+    <script defer src="../js/booking.js"></script>
+</head>
+
+<body data-page="field-detail">
+    <!-- Đầu và chân trang được tạo trong common.js -->
+    <header></header>
+
+    <main class="content">
+        <h1>Chi tiết sân</h1>
+        <p class="subtitle">Thông tin sân bóng</p>
+        <div class="columns">
+            <section class="panel stack">
+                <h2>Thông tin sân</h2>
+                <div class="photo" aria-hidden="true"></div>
+                <div>
+                    <h3>Mặt sân cỏ nhân tạo</h3>
+                    <p>Sân <span id="players"></span> người trong khuôn viên Học viện.</p>
+                </div>
+                <a class="link" href="rules.html">Xem quy định sử dụng sân</a>
+            </section>
+            <aside class="side stack">
+                <h2>Khung giờ còn trống</h2>
+                <p id="date"></p>
+                <label class="duration">
+                    Thời lượng
+                    <select id="duration" name="duration"></select>
+                </label>
+                <strong class="time" aria-live="polite"></strong>
+                <div id="rent"></div>
+                <strong class="rate" aria-live="polite">Tổng tiền <span class="cost"></span></strong>
+                <a class="button" href="booking.html" data-keep>Đặt khung giờ này</a>
+                <a class="link" href="schedule.html" data-keep>Xem lịch sân khác</a>
+            </aside>
+        </div>
+    </main>
+
+    <footer></footer>
+</body>
+</html>

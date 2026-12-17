@@ -1,0 +1,400 @@
+/* Lịch cá nhân và quản lý dùng chung bố cục danh sách */
+.workspace
+{
+    margin: 0 auto;
+    padding: 32px 0 64px;
+    overflow-wrap: anywhere;
+}
+
+.heading,
+.toolbar,
+.tabs,
+.tools,
+.entry
+{
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.heading,
+.toolbar
+{
+    justify-content: space-between;
+    margin-bottom: 20px;
+}
+
+.heading
+{
+    color: white;
+    background: var(--ink) url("../assets/Container.png") center / cover;
+    border-radius: 24px;
+    padding: 28px 32px;
+}
+
+.heading h1
+{
+    font-size: clamp(28px, 4vw, 38px);
+    margin-top: 6px;
+}
+
+.eyebrow
+{
+    color: #c6ed96;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .12em;
+}
+
+.heading .button
+{
+    background: var(--lime);
+    color: var(--ink);
+}
+
+.workspace .button,
+.outline,
+.workspace select,
+.workspace input
+{
+    border-radius: 12px;
+    padding: 10px 14px;
+    min-height: 42px;
+    max-width: 100%;
+    font-size: 14px;
+}
+
+.workspace select,
+.workspace input,
+.outline
+{
+    background: white;
+    border: 1px solid var(--line);
+}
+
+.outline
+{
+    color: var(--green);
+    font-weight: 600;
+}
+
+.outline:hover,
+.heading .button:hover
+{
+    background: var(--pale);
+}
+
+.tabs
+{
+    gap: 6px;
+    margin: 20px 0 26px;
+}
+
+.tabs a
+{
+    padding: 10px 16px;
+    border-radius: 24px;
+    font-weight: 600;
+    font-size: 15px;
+}
+
+.tabs a:hover
+{
+    background: var(--pale);
+}
+
+.tabs .active,
+.tabs .active:hover
+{
+    color: white;
+    background: var(--green);
+}
+
+.workspace .panel
+{
+    padding: 24px;
+    margin-bottom: 18px;
+    border: 1px solid var(--line);
+}
+
+.workspace h2
+{
+    font-size: 22px;
+}
+
+.workspace h3
+{
+    font-size: 17px;
+    margin: 5px 0;
+}
+
+.order,
+.entry
+{
+    padding: 18px 0;
+    border-top: 1px solid var(--line);
+    font-variant-numeric: tabular-nums;
+}
+
+.order
+{
+    display: grid;
+    grid-template-columns: 2fr 1fr .7fr auto;
+    align-items: center;
+    gap: 16px;
+}
+
+.entry > :first-child
+{
+    flex: 1;
+    min-width: min(100%, 200px);
+}
+
+.workspace small,
+.workspace .note,
+.order p,
+.entry p,
+#info p
+{
+    font-size: 14px;
+    color: var(--muted);
+}
+
+.workspace .note
+{
+    max-width: none;
+    margin: 12px 0 18px;
+}
+
+.badge
+{
+    display: inline-block;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--green);
+    padding: 5px 10px;
+    margin-bottom: 4px;
+    border-radius: 18px;
+    background: var(--pale);
+}
+
+.playing
+{
+    background: #e1f2fe;
+    color: #195383;
+}
+
+.checkout
+{
+    background: #fff2ce;
+    color: #785000;
+}
+
+.history,
+.maintenance
+{
+    color: #43554c;
+    background: #eef1ee;
+}
+
+.cancelled,
+.danger
+{
+    color: #a42c28;
+    background: #fff0ec;
+}
+
+/* Chi tiết đơn và biểu mẫu thêm, sửa */
+dialog
+{
+    width: min(500px, 94%);
+    max-height: 90vh;
+    color: var(--ink);
+    border: none;
+    border-radius: 22px;
+    padding: 26px;
+}
+
+dialog::backdrop
+{
+    background: #0c2119a6;
+}
+
+.close
+{
+    font-size: 26px;
+    width: 36px;
+}
+
+#info .bill,
+#commands
+{
+    margin-top: 16px;
+}
+
+#serviceForm .note
+{
+    margin: 0;
+}
+
+#info .bill,
+#preview
+{
+    padding: 14px;
+    border-radius: 14px;
+    background: var(--paper);
+}
+
+#preview > div:last-child
+{
+    border-top: 1px solid var(--line);
+    color: var(--green);
+    font-weight: 700;
+}
+
+#editForm label,
+#editForm input,
+#editForm select,
+.rates input
+{
+    display: block;
+    width: 100%;
+    min-width: 0;
+    margin-top: 5px;
+}
+
+/* Viền đậm và nền xanh nhạt giúp nhận biết ô nhập tiền trên nền trắng. */
+#priceInputs input,
+#editForm input[name="price"]
+{
+    background: #edf6ef;
+    border: 1px solid #5c806c;
+    border-radius: 10px;
+    color: #102d1d;
+    font-size: 16px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+}
+
+#priceInputs input:focus,
+#editForm input[name="price"]:focus
+{
+    background: white;
+    outline: 2px solid var(--green);
+    outline-offset: 1px;
+}
+
+.rates,
+#fieldStatus,
+#metrics
+{
+    display: grid;
+    gap: 16px;
+    margin: 12px 0 24px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+#saved
+{
+    margin-left: 12px;
+    color: var(--green);
+}
+
+/* Tình trạng trong ngày và số lượt đặt */
+#fieldStatus
+{
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+#fieldStatus > div
+{
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    justify-content: space-between;
+    gap: 10px;
+    border: 1px solid var(--line);
+    padding: 14px;
+    border-radius: 14px;
+}
+
+#metrics
+{
+    grid-template-columns: 1fr 1fr;
+}
+
+#metrics div
+{
+    padding: 20px;
+    background: white;
+    border-radius: 18px;
+    border: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 14px;
+}
+
+#metrics div:first-child
+{
+    background: var(--pale);
+}
+
+#metrics strong
+{
+    display: block;
+    margin-top: 8px;
+    font-size: clamp(18px, 2vw, 28px);
+    color: var(--ink);
+}
+
+#recent
+{
+    margin-top: 16px;
+}
+
+@media (max-width: 760px)
+{
+    .heading,
+    .workspace .panel,
+    dialog
+    {
+        padding: 18px;
+    }
+
+    .tabs a
+    {
+        font-size: 14px;
+        padding: 8px 10px;
+    }
+
+    .order,
+    #fieldStatus
+    {
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+    }
+
+    .order > div:first-child,
+    .entry > :first-child
+    {
+        grid-column: 1 / -1;
+        flex-basis: 100%;
+    }
+
+    .rates
+    {
+        grid-template-columns: 1fr;
+    }
+
+    #metrics div
+    {
+        padding: 12px;
+    }
+
+    .workspace input,
+    .workspace select
+    {
+        font-size: 16px;
+    }
+}

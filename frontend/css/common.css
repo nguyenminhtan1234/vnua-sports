@@ -1,0 +1,638 @@
+/* Màu và kiểu chữ dùng chung cho toàn bộ website */
+:root
+{
+    --field-image: url("../assets/sanbong.png");
+    --ink: #173725;
+    --green: #176c3c;
+    --lime: #afe16b;
+    --muted: #526c59;
+    --paper: #f6f8f3;
+    --pale: #eaf2e7;
+    --line: #dce7d8;
+}
+
+*
+{
+    box-sizing: border-box;
+}
+
+/* Bước đang ẩn phải được ẩn cả khi dùng lớp .button hoặc .stack. */
+[hidden]
+{
+    display: none !important;
+}
+
+body
+{
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    color: var(--ink);
+    background: var(--paper);
+    font: 16px/1.45 "Segoe UI", Arial, sans-serif;
+}
+
+main
+{
+    flex: 1;
+}
+
+h1,
+h2,
+h3,
+p
+{
+    margin: 0;
+}
+
+h1,
+h2,
+h3
+{
+    line-height: 1.24;
+    letter-spacing: -0.025em;
+}
+
+a
+{
+    text-decoration: none;
+    color: inherit;
+}
+
+a:hover,
+.link
+{
+    color: var(--green);
+}
+
+button,
+input,
+select
+{
+    font: inherit;
+    color: inherit;
+}
+
+button
+{
+    background: none;
+    border: 0;
+    padding: 0;
+}
+
+button,
+select
+{
+    cursor: pointer;
+}
+
+button:disabled
+{
+    opacity: 0.4;
+    cursor: default;
+}
+
+.duration
+{
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.duration select
+{
+    padding: 0 10px;
+    height: 40px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--paper);
+    color: var(--green);
+}
+
+img
+{
+    display: block;
+    width: 100%;
+    object-fit: cover;
+}
+
+:focus-visible
+{
+    outline: 3px solid #71ae38;
+    outline-offset: 3px;
+}
+
+.wrap
+{
+    width: min(1178px, 100% - 64px);
+    margin: auto;
+}
+
+.button
+{
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 54px;
+    padding: 12px 16px;
+    border-radius: 20px;
+    color: white;
+    background: var(--green);
+    font-weight: 650;
+    text-align: center;
+}
+
+.button.dark
+{
+    background: var(--ink);
+    border-radius: 36px;
+}
+
+.button:hover
+{
+    color: white;
+    background: #24834b;
+}
+
+.link
+{
+    font-size: 15px;
+    font-weight: 650;
+}
+
+.link:hover
+{
+    text-decoration: underline;
+}
+
+/* Đầu trang và menu */
+header
+{
+    position: relative;
+    z-index: 2;
+    border-bottom: 1px solid #e4eae0;
+}
+
+.top,
+.actions,
+nav,
+.bottom,
+.logo
+{
+    display: flex;
+    align-items: center;
+}
+
+.top
+{
+    min-height: 72px;
+    justify-content: space-between;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.logo
+{
+    gap: 10px;
+    font-size: 20px;
+    letter-spacing: -0.05em;
+    font-weight: 750;
+    white-space: nowrap;
+}
+
+.logo b
+{
+    color: #29874f;
+}
+
+.mark
+{
+    width: 36px;
+    height: 36px;
+    background: var(--green);
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+}
+
+.mark::before
+{
+    content: "";
+    width: 16px;
+    height: 16px;
+    border: 2px solid white;
+    border-radius: 5px;
+    background: linear-gradient(90deg, transparent 46%, white 46% 54%, transparent 54%);
+}
+
+nav
+{
+    gap: 4px;
+    color: #607166;
+}
+
+nav a
+{
+    padding: 8px 12px;
+    border-radius: 24px;
+}
+
+nav a:hover,
+nav a[aria-current]
+{
+    background: var(--pale);
+    color: var(--green);
+}
+
+nav a[data-link="home"][aria-current]
+{
+    color: var(--ink);
+    background: none;
+}
+
+.actions
+{
+    gap: 28px;
+    font-weight: 650;
+}
+
+.actions .button
+{
+    min-height: 40px;
+    padding: 8px 20px;
+}
+
+#toggle,
+nav .account
+{
+    display: none;
+}
+
+/* Chân trang */
+footer
+{
+    background: #102d1d;
+    color: white;
+}
+
+.bottom
+{
+    padding: 56px 0;
+    justify-content: space-between;
+    align-items: end;
+    gap: 24px;
+}
+
+footer .mark
+{
+    background: var(--lime);
+}
+
+footer .mark::before
+{
+    border-color: var(--ink);
+    background: none;
+}
+
+footer .logo b,
+footer a:hover
+{
+    color: var(--lime);
+}
+
+footer p
+{
+    max-width: 365px;
+    margin-top: 12px;
+    font-size: 14px;
+    line-height: 24px;
+    color: #adbbaf;
+}
+
+footer small
+{
+    color: #98aa9e;
+    font-size: 12px;
+}
+
+/* Bố cục hai cột của các trang thông tin, tài khoản và đặt sân */
+.content
+{
+    width: min(1130px, 100% - 64px);
+    margin: 0 auto;
+    padding: 56px 0;
+}
+
+.content h1
+{
+    font-size: 44px;
+    line-height: 60px;
+}
+
+.subtitle
+{
+    color: var(--muted);
+    font-size: 18px;
+    margin: 8px 0 32px;
+    line-height: 25px;
+}
+
+.columns
+{
+    display: grid;
+    grid-template-columns: minmax(0, 620px) minmax(340px, 450px);
+    gap: 32px;
+    align-items: start;
+}
+
+.panel,
+.side
+{
+    border-radius: 20px;
+    padding: 32px;
+    background: white;
+}
+
+.side
+{
+    padding: 28px;
+    background: var(--pale);
+}
+
+.stack
+{
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    align-items: start;
+}
+
+.stack > div,
+.stack > label
+{
+    width: 100%;
+}
+
+.content h2
+{
+    font-size: 26px;
+    line-height: 36px;
+}
+
+.side h2
+{
+    font-size: 24px;
+    line-height: 33px;
+}
+
+.content h3
+{
+    font-size: 20px;
+    line-height: 28px;
+    margin-bottom: 6px;
+}
+
+.panel p,
+.muted
+{
+    color: var(--muted);
+}
+
+.panel p
+{
+    max-width: 455px;
+}
+
+.photo
+{
+    background: #d5e4d3 var(--field-image) center / cover no-repeat;
+    border-radius: 18px;
+    height: 210px;
+}
+
+.panel .photo
+{
+    height: 250px;
+}
+
+.panel label
+{
+    font-weight: 650;
+    max-width: 500px;
+}
+
+/* Dấu sao tự hiện sau tên trường khi ô nhập có thuộc tính required. */
+label:has(> :required) > span::after
+{
+    content: " *";
+    color: #c52222;
+    font-weight: 700;
+}
+
+form.stack
+{
+    width: 100%;
+    max-width: 500px;
+}
+
+.panel input:not([type="radio"])
+{
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+    background: var(--paper);
+    border-radius: 20px;
+    padding: 0 14px;
+    border: none;
+    height: 50px;
+    font-weight: 400;
+}
+
+input::placeholder
+{
+    color: var(--muted);
+}
+
+/* Tên, đơn giá và số lượng của từng dịch vụ */
+.services label
+{
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 84px;
+    overflow-wrap: anywhere;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+}
+
+.services small
+{
+    display: block;
+    font-weight: 400;
+    color: var(--muted);
+}
+
+/* Chi tiết tiền sân và dịch vụ dùng chung trên các phiếu */
+.bill > strong
+{
+    display: block;
+    margin: 10px 0 4px;
+    color: var(--green);
+}
+
+.bill
+{
+    width: 100%;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+}
+
+.bill > div
+{
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 0;
+    overflow-wrap: anywhere;
+}
+
+.bill b
+{
+    white-space: nowrap;
+}
+
+.bill .sum
+{
+    margin-top: 8px;
+    border-top: 1px solid #c7d7c3;
+    padding-top: 14px;
+    font-size: 18px;
+    font-weight: 700;
+}
+
+/* Bố cục trên máy tính bảng và điện thoại */
+@media (max-width: 1120px)
+{
+    #toggle
+    {
+        display: block;
+        font-size: 22px;
+    }
+
+    nav
+    {
+        display: none;
+        position: absolute;
+        inset: 100% 0 auto;
+        padding: 16px;
+        background: white;
+        box-shadow: 0 10px 20px #142b191a;
+    }
+
+    nav.open
+    {
+        display: grid;
+    }
+
+    .columns
+    {
+        gap: 20px;
+    }
+}
+
+@media (max-width: 760px)
+{
+    .wrap,
+    .content
+    {
+        width: calc(100% - 32px);
+    }
+
+    .top
+    {
+        min-height: 64px;
+    }
+
+    .logo
+    {
+        font-size: 17px;
+        gap: 6px;
+    }
+
+    .mark
+    {
+        width: 31px;
+        height: 31px;
+    }
+
+    .actions
+    {
+        gap: 12px;
+    }
+
+    .actions .button
+    {
+        padding: 6px 13px;
+        min-height: 36px;
+    }
+
+    .actions .account
+    {
+        display: none;
+    }
+
+    nav .account
+    {
+        display: block;
+    }
+
+    .content
+    {
+        padding: 32px 0;
+    }
+
+    .content h1
+    {
+        font-size: 32px;
+        line-height: 1.25;
+    }
+
+    .content h2
+    {
+        font-size: 22px;
+    }
+
+    .subtitle
+    {
+        margin-bottom: 22px;
+        font-size: 16px;
+    }
+
+    .columns
+    {
+        grid-template-columns: 100%;
+    }
+
+    .panel,
+    .side
+    {
+        padding: 22px;
+    }
+
+    .panel .photo,
+    .side .photo
+    {
+        height: auto;
+        aspect-ratio: 1.9;
+    }
+
+    .bottom
+    {
+        flex-direction: column;
+        align-items: start;
+        padding: 34px 0;
+    }
+}

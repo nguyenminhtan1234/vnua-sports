@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Thanh toán | VNUA Sports</title>
+    <link rel="stylesheet" href="../css/common.css">
+    <link rel="stylesheet" href="../css/booking.css">
+    <script defer src="../js/common.js"></script>
+    <script defer src="../js/data.js"></script>
+    <script defer src="../js/booking.js"></script>
+</head>
+
+<body data-page="payment">
+    <!-- Đầu và chân trang được tạo trong common.js -->
+    <header></header>
+
+    <main class="content">
+        <!-- Chỉ hiện tiêu đề và nội dung của bước đang xem. -->
+        <h1 data-step="method">Thanh toán</h1>
+        <p data-step="method" class="subtitle">
+            Bước 2 / 2 &nbsp;&nbsp; Kiểm tra lịch và xác nhận phương thức thanh toán.
+        </p>
+
+        <h1 data-step="qr" hidden>Thanh toán qua QR</h1>
+        <p data-step="qr" class="subtitle" hidden>Kiểm tra số tiền đặt cọc trước khi xác nhận mô phỏng.</p>
+
+        <h1 data-step="cash" hidden>Chờ đặt cọc tại sân</h1>
+        <p data-step="cash" class="subtitle" hidden>
+            Đã ghi nhận lịch đặt. Xuất trình mã đặt sân để nhân viên xác nhận tiền cọc.
+        </p>
+
+        <h1 data-step="success" hidden>Đã nhận tiền cọc</h1>
+        <p data-step="success" class="subtitle" hidden>
+            Lịch mẫu đã được xác nhận. Phần còn lại thanh toán tại sân.
+        </p>
+
+        <h1 data-step="confirmation" hidden>Đã ghi nhận lịch đặt</h1>
+        <p data-step="confirmation" class="subtitle" hidden>
+            Lưu mã bên dưới và xuất trình tại quầy khi đến sân.
+        </p>
+
+        <div class="columns">
+            <section class="panel stack" data-step="method">
+                <h2>Phương thức thanh toán</h2>
+                <form id="method" class="stack">
+                    <label class="choice">
+                        <input type="radio" name="method" value="cash" checked>
+                        <strong>Đặt cọc tại sân</strong>
+                        <span>Nhân viên ghi nhận tiền cọc tại quầy.</span>
+                    </label>
+
+                    <label class="choice">
+                        <input type="radio" name="method" value="qr">
+                        <strong>Đặt cọc qua QR</strong>
+                        <span>Xem mã QR minh họa cho khoản cọc 30%.</span>
+                    </label>
+                </form>
+                <div id="cashGuide">
+                    <h3>Khi đến sân</h3>
+                    <p>Đơn ở trạng thái chờ cho đến khi nhân viên xác nhận.</p>
+                </div>
+                <div id="qrGuide" hidden>
+                    <h3>Thanh toán qua QR</h3>
+                    <p>Bước tiếp theo sẽ hiển thị mã QR minh họa.</p>
+                </div>
+                <a class="link" href="booking.html" data-keep>Sửa thông tin đặt sân</a>
+            </section>
+
+            <section class="panel stack" data-step="qr" hidden>
+                <div class="center">
+                    <h3>Tiền cọc <span class="cost"></span></h3>
+                    <p>Mã minh họa, không dùng để chuyển tiền</p>
+                    <img class="qr" src="../assets/qr.svg" alt="Mã QR minh họa">
+                    <strong>Nội dung mẫu: <span class="code"></span></strong>
+                </div>
+            </section>
+
+            <!-- Cùng bố cục kết quả, khác trạng thái và phương thức thanh toán. -->
+            <section class="panel stack" data-step="cash success" hidden>
+                <div class="receipt cash" data-step="cash" hidden>
+                    <strong>TIỀN CỌC TẠI QUẦY</strong>
+                    <div class="cost"></div>
+                    <p>Phương thức: Tiền mặt</p>
+                </div>
+                <div class="receipt paid" data-step="success" hidden>
+                    <strong>ĐÃ NHẬN TIỀN CỌC</strong>
+                    <div class="cost"></div>
+                    <p>Thanh toán qua QR</p>
+                </div>
+                <div class="center">
+                    <p>Mã đặt sân</p>
+                    <strong class="code"></strong>
+                </div>
+            </section>
+
+            <section class="panel stack" data-step="confirmation" hidden>
+                <h2>Phiếu đặt sân</h2>
+                <strong class="code ticket"></strong>
+                <div id="ticketSummary" class="stack"></div>
+            </section>
+
+            <!-- Cột phải dùng chung cho cả năm bước. -->
+            <aside class="side stack">
+                <h2 data-step="method qr">Chi tiết thanh toán</h2>
+                <h2 data-step="cash success" hidden>Thông tin nhận sân</h2>
+                <div id="summary" class="stack" data-step="method qr cash success"></div>
+                <button class="button" form="method" data-step="method">Xác nhận đặt sân</button>
+                <div data-step="qr" hidden>
+                    <h3>Chờ thanh toán</h3>
+                    <p class="muted">Chỉ mô phỏng đặt cọc, không chuyển tiền thật.</p>
+                    <button class="link simulate" id="pay">Mô phỏng đặt cọc thành công</button>
+                </div>
+                <a class="button" data-step="qr" href="#method" hidden>Đổi phương thức thanh toán</a>
+
+                <h2 data-step="confirmation" hidden>Thông tin thanh toán</h2>
+                <p data-step="confirmation" id="receiptInfo" hidden></p>
+                <a class="link" id="orders" data-step="cash success confirmation" hidden></a>
+                <a class="button" data-step="cash success confirmation" href="../index.html" hidden>
+                    Về trang chủ
+                </a>
+                <a class="link" data-step="cash success" href="#confirmation" hidden>Xem phiếu đặt sân</a>
+                <a class="link" data-step="confirmation" href="support.html" hidden>Liên hệ hỗ trợ</a>
+            </aside>
+        </div>
+    </main>
+
+    <footer></footer>
+</body>
+</html>

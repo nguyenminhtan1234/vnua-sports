@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Trang chủ | VNUA Sports</title>
+    <link rel="stylesheet" href="css/common.css">
+    <link rel="stylesheet" href="css/home.css">
+    <script defer src="js/common.js"></script>
+    <script defer src="js/data.js"></script>
+    <script defer src="js/home.js"></script>
+</head>
+
+<body data-page="home">
+    <!-- Đầu và chân trang được tạo trong common.js -->
+    <header></header>
+
+    <main>
+        <!-- Tìm ngày chơi và giờ bắt đầu -->
+        <section class="hero wrap">
+            <div class="eyebrow">Sân bóng Học viện Nông nghiệp Việt Nam</div>
+            <h1>Đặt sân nhanh<br><span>Chốt kèo gọn</span></h1>
+            <p>
+                Đặt sân bóng trong VNUA nhanh chóng dành cho sinh viên,
+                giảng viên và các câu lạc bộ của Học viện.
+            </p>
+            <form class="search" action="pages/schedule.html">
+                <label>
+                    <svg viewBox="0 0 24 24">
+                        <rect x="3" y="5" width="18" height="16" rx="3"/>
+                        <path d="M3 10h18M8 3v4m8-4v4"/>
+                    </svg>
+                    <span>Ngày chơi</span>
+                    <strong id="dateLabel"></strong>
+                    <input
+                        type="date"
+                        id="date"
+                        name="date"
+                        aria-label="Ngày chơi"
+                        required
+                    >
+                </label>
+
+                <label>
+                    <svg viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="9"/>
+                        <path d="M12 6v6l4 2"/>
+                    </svg>
+                    <span>Giờ bắt đầu</span>
+                    <select name="hour" aria-label="Giờ bắt đầu"></select>
+                </label>
+                <label>
+                    <svg viewBox="0 0 24 24">
+                        <circle cx="12" cy="14" r="8"/>
+                        <path d="M9 2h6M12 2v4m0 8 3-3M18 8l2-2"/>
+                    </svg>
+                    <span>Thời lượng</span>
+                    <select id="duration" name="duration"></select>
+                </label>
+                <button aria-label="Tìm sân">
+                    <svg viewBox="0 0 24 24">
+                        <circle cx="10" cy="10" r="7"/>
+                        <path d="M15 15l6 6"/>
+                    </svg>
+                </button>
+            </form>
+            <div class="notes">
+                <span>Sân thuộc khuôn viên VNUA</span>
+                <span>Ưu tiên cộng đồng Học viện</span>
+            </div>
+        </section>
+
+        <!-- Danh sách thẻ sân được tạo từ dữ liệu mẫu -->
+        <section class="wrap" id="fields">
+            <div class="intro">
+                <div>
+                    <h2>Đặt sân ngay</h2>
+                    <p>Khám phá các sân bóng trong khuôn viên Học viện và chọn loại sân phù hợp.</p>
+                </div>
+                <div class="filters">
+                    <button data-size="0" aria-pressed="true">Tất cả sân</button>
+                    <button data-size="5" aria-pressed="false">Sân 5 người</button>
+                    <button data-size="7" aria-pressed="false">Sân 7 người</button>
+                    <button data-size="11" aria-pressed="false">Sân 11 người</button>
+                </div>
+            </div>
+            <div id="cards" aria-live="polite"></div>
+            <a class="more" href="pages/schedule.html">Xem tất cả sân <span>→</span></a>
+        </section>
+
+        <section class="steps">
+            <div class="wrap">
+                <div>
+                    <div class="eyebrow">Nhanh và dễ dàng</div>
+                    <h2>Ra sân chỉ với<br>3 bước đơn giản.</h2>
+                </div>
+                <article>
+                    <b>01</b>
+                    <h3>Tìm sân</h3>
+                    <p>Chọn sân và khung giờ phù hợp.</p>
+                </article>
+                <article>
+                    <b>02</b>
+                    <h3>Đặt lịch</h3>
+                    <p>Xác nhận sân và thanh toán an toàn.</p>
+                </article>
+                <article>
+                    <b>03</b>
+                    <h3>Ra sân</h3>
+                    <p>Nhận lịch đặt và sẵn sàng thi đấu.</p>
+                </article>
+            </div>
+        </section>
+    </main>
+
+    <footer></footer>
+</body>
+</html>

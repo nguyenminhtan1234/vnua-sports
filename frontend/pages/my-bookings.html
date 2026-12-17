@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Lịch đặt của tôi | VNUA Sports</title>
+    <link rel="stylesheet" href="../css/common.css">
+    <link rel="stylesheet" href="../css/admin.css">
+    <script defer src="../js/common.js"></script>
+    <script defer src="../js/data.js"></script>
+    <script defer src="../js/orders.js"></script>
+</head>
+
+<body data-page="my-bookings">
+    <header></header>
+    <main class="wrap workspace">
+        <div class="heading">
+            <div>
+                <p class="eyebrow">Khách hàng · Bản demo</p>
+                <h1>Lịch đặt của tôi</h1>
+            </div>
+            <a href="schedule.html" class="button">+ Đặt lịch mới</a>
+        </div>
+        <!-- Dùng chung cách hiển thị đơn cho khách hàng và nhân viên -->
+        <section id="orders" class="panel">
+            <div class="toolbar">
+                <h2>Danh sách đặt sân</h2>
+                <select id="filter" aria-label="Lọc lịch đặt">
+                    <option value="all">Tất cả lịch</option>
+                    <option value="next">Sắp tới</option>
+                    <option value="playing">Đang sử dụng</option>
+                    <option value="checkout">Chờ thanh toán</option>
+                    <option value="history">Lịch sử</option>
+                    <option value="cancelled">Đã hủy</option>
+                </select>
+            </div>
+            <div id="list"></div>
+        </section>
+        <dialog id="details" aria-labelledby="detailTitle">
+            <form method="dialog" class="toolbar">
+                <h2 id="detailTitle">Chi tiết đặt sân</h2>
+                <button class="close" aria-label="Đóng">×</button>
+            </form>
+            <div id="info"></div>
+            <div class="tools" id="commands"></div>
+        </dialog>
+    </main>
+    <footer></footer>
+</body>
+</html>

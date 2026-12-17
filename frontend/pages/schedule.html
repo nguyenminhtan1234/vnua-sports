@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Lịch sân | VNUA Sports</title>
+    <link rel="stylesheet" href="../css/common.css">
+    <link rel="stylesheet" href="../css/schedule.css">
+    <script defer src="../js/common.js"></script>
+    <script defer src="../js/data.js"></script>
+    <script defer src="../js/schedule.js"></script>
+</head>
+
+<body data-page="schedule">
+    <!-- Đầu và chân trang được tạo trong common.js -->
+    <header></header>
+
+    <main>
+        <div class="wrap schedule">
+            <section class="banner">
+                <b>VNUA SPORTS</b>
+                <h1>Lịch sân bóng</h1>
+                <p>Chọn ngày, chọn sân và đánh dấu thời gian bạn muốn chơi.</p>
+            </section>
+
+            <section class="calendar">
+                <!-- Dùng lịch có sẵn của trình duyệt như ở trang chủ -->
+                <div class="bar">
+                    <label for="date">Ngày chơi</label>
+                    <input type="date" id="date">
+                    <button id="openPrices" class="link">Xem sân &amp; bảng giá</button>
+                </div>
+                <div class="legend">
+                    <span class="state0">Còn trống</span>
+                    <span class="picked">Đang chọn</span>
+                    <span class="state1">Đã đặt</span>
+                    <span class="state2">Bảo trì</span>
+                    <span class="state3">Đang sử dụng</span>
+                    <span class="state4">Đã qua</span>
+                </div>
+                <p class="hint">Mỗi ô là 30 phút. Chọn ô đầu và ô cuối trên cùng một sân, tối thiểu 60 phút.</p>
+                <p id="searchInfo" hidden></p>
+                <div
+                    class="scroll"
+                    tabindex="0"
+                    role="region"
+                    aria-label="Bảng lịch sân, cuộn ngang để xem thêm"
+                >
+                    <table id="grid" aria-label="Lịch sân theo từng 30 phút">
+                        <thead>
+                            <tr><th>Sân bóng</th></tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+                <p id="notice" role="status"></p>
+            </section>
+
+            <!-- Tổng tiền thay đổi ngay khi thêm hoặc bớt ô trên lịch -->
+            <section class="checkout" aria-label="Lịch đang chọn">
+                <div class="selection" aria-live="polite">
+                    <div>
+                        <strong id="chosen"></strong>
+                        <p id="time"></p>
+                    </div>
+                    <div>
+                        <p>Tổng tiền</p>
+                        <strong id="total"></strong>
+                    </div>
+                </div>
+                <button id="clear">Chọn lại</button>
+                <button class="button" id="continue" disabled>Tiếp theo →</button>
+            </section>
+
+            <dialog id="prices" aria-labelledby="priceTitle">
+                <div class="bar">
+                    <h2 id="priceTitle">Sân và bảng giá</h2>
+                    <form method="dialog">
+                        <button aria-label="Đóng bảng giá">×</button>
+                    </form>
+                </div>
+                <p id="opening">
+                    Giá trong bảng áp dụng cho 60 phút. Mỗi ô 30 phút có giá bằng một nửa đơn giá của khung đó.
+                    Ví dụ, với giá 200.000đ/giờ, chơi 90 phút trong cùng khung giá sẽ hết 300.000đ.
+                </p>
+                <div class="scroll">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Sân bóng</th>
+                                <th>Ngày áp dụng</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </dialog>
+        </div>
+    </main>
+
+    <footer></footer>
+</body>
+</html>

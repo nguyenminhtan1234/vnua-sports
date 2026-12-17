@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Đăng nhập | VNUA Sports</title>
+    <link rel="stylesheet" href="../css/common.css">
+    <script defer src="../js/common.js"></script>
+    <script defer src="../js/auth.js"></script>
+</head>
+
+<body data-page="auth">
+    <!-- Đầu và chân trang được tạo trong common.js -->
+    <header></header>
+
+    <main class="content">
+        <h1 data-step="login">Đăng nhập</h1>
+        <p data-step="login" class="subtitle">Truy cập tài khoản VNUA Sports của bạn.</p>
+
+        <h1 data-step="register" hidden>Đăng ký</h1>
+        <p data-step="register" class="subtitle" hidden>
+            Tạo tài khoản VNUA Sports để quản lý lịch chơi.
+        </p>
+        <div class="columns">
+            <section class="panel stack">
+                <h2 data-step="login">Thông tin đăng nhập</h2>
+                <h2 data-step="register" hidden>Tạo tài khoản</h2>
+                <!-- Hai chế độ dùng chung email và mật khẩu, chỉ đăng ký mới cần họ tên. -->
+                <form class="stack" id="account">
+                    <label data-step="register" hidden>
+                        <span>Họ và tên</span>
+                        <input
+                            id="name"
+                            placeholder="Nhập họ tên của bạn"
+                            autocomplete="name"
+                            required
+                            pattern=".*\S.*"
+                            disabled
+                        >
+                    </label>
+
+                    <label>
+                        <span>Email</span>
+                        <input
+                            type="email"
+                            placeholder="ban@example.com"
+                            autocomplete="email"
+                            required
+                        >
+                    </label>
+
+                    <label>
+                        <span>Mật khẩu</span>
+                        <input
+                            type="password"
+                            autocomplete="current-password"
+                            placeholder="Nhập mật khẩu"
+                            required
+                        >
+                    </label>
+                    <a data-step="register" class="link" href="rules.html" hidden>Đọc quy định sử dụng</a>
+                    <button class="button" data-step="login">Đăng nhập</button>
+                    <button class="button" data-step="register" hidden>Tạo tài khoản</button>
+                </form>
+                <a class="link" data-step="login" href="#register">Chưa có tài khoản? Đăng ký</a>
+                <a class="link" data-step="register" href="#login" hidden>Đã có tài khoản? Đăng nhập</a>
+                <p role="status" hidden></p>
+            </section>
+            <aside class="side stack">
+                <h2>Xem thử theo vai trò</h2>
+                <p>Bản demo dùng dữ liệu mẫu trong tab này. Chọn giao diện để xem thử, không cần nhập mật khẩu.</p>
+                <button class="button" data-role="customer">Khách hàng</button>
+                <button class="button" data-role="staff">Nhân viên</button>
+                <button class="button dark" data-role="owner">Chủ sân</button>
+            </aside>
+        </div>
+    </main>
+
+    <footer></footer>
+</body>
+</html>
