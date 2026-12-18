@@ -1,6 +1,9 @@
 const account = document.querySelector('#account');
+const nameInput = account.querySelector('#name');
+const emailInput = account.querySelector('input[type="email"]');
 const password = account.querySelector('input[type="password"]');
 const message = document.querySelector('[role="status"]');
+const API_BASE = window.VNUA_API_BASE || 'http://localhost:3000/api';
 
 function showAccount()
 {
@@ -14,13 +17,54 @@ function showAccount()
     message.hidden = true;
 }
 
-// Chỉ kiểm tra trên giao diện, không gửi hay lưu mật khẩu.
-account.onsubmit = function (event)
+account.onsubmit = async function (event)
 {
     event.preventDefault();
+    const register = showStep(['login', 'register']) === 'register';
+    const endpoint = register ? '/auth/register' : '/auth/login';
+    const payload = register
+        ? {
+              name: nameInput.value.trim(),
+              email: emailInput.value.trim(),
+              password: password.value,
+          }
+        : {
+              email: emailInput.value.trim(),
+              password: password.value,
+          };
+
     message.hidden = false;
-    message.textContent = 'Biểu mẫu hợp lệ. Bản demo chưa kết nối hệ thống tài khoản.';
-    password.value = '';
+    message.textContent = register ? 'Đang tạo tài khoản...' : 'Đang đăng nhập...';
+
+    try
+    {
+        const response = await fetch(`${API_BASE}${endpoint}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok || !result?.data?.accessToken)
+        {
+            message.textContent = result?.message || 'Đăng nhập hoặc đăng ký thất bại.';
+            password.value = '';
+            return;
+        }
+
+        const { accessToken, user } = result.data;
+        const normalizedRole = String(user.role || 'CUSTOMER').toLowerCase();
+        sessionStorage.setItem('vnuaToken', accessToken);
+        sessionStorage.setItem('vnuaUser', JSON.stringify(user));
+        sessionStorage.setItem('vnuaRole', normalizedRole);
+
+        location.href = normalizedRole === 'customer' ? 'my-bookings.html' : 'admin.html';
+    }
+    catch
+    {
+        message.textContent = 'Không thể kết nối máy chủ. Vui lòng thử lại.';
+        password.value = '';
+    }
 };
 
 // Các nút xem thử tách biệt với biểu mẫu đăng nhập thật.
