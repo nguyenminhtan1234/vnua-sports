@@ -47,7 +47,7 @@ export function createAuthService(db = { query: defaultQuery }) {
       throw new AppError(400, 'Mật khẩu phải có ít nhất 6 ký tự');
     }
 
-    const existing = await db.query('SELECT id FROM users WHERE email = $1', [normalizedEmail]);
+    const existing = await db.query('SELECT id FROM users WHERE email = @p1', [normalizedEmail]);
     if (existing.rows.length > 0) {
       throw new AppError(409, 'Email đã được đăng ký');
     }
@@ -57,9 +57,9 @@ export function createAuthService(db = { query: defaultQuery }) {
 
     // Luôn gán role = CUSTOMER khi đăng ký công khai, không nhận role từ request
     const inserted = await db.query(
-      `INSERT INTO users (name, email, phone, password_hash, role, updated_at)
-       VALUES ($1, $2, $3, $4, 'CUSTOMER', NOW())
-       RETURNING id, name, email, phone, role`,
+      `INSERT INTO users (name, email, phone, password_hash, role, created_at, updated_at)
+       OUTPUT INSERTED.id, INSERTED.name, INSERTED.email, INSERTED.phone, INSERTED.role
+       VALUES (@p1, @p2, @p3, @p4, 'CUSTOMER', GETDATE(), GETDATE())`,
       [trimmedName, normalizedEmail, phoneValue, passwordHash]
     );
 
@@ -76,7 +76,7 @@ export function createAuthService(db = { query: defaultQuery }) {
     }
 
     const found = await db.query(
-      'SELECT id, name, email, phone, password_hash, role FROM users WHERE email = $1',
+      'SELECT id, name, email, phone, password_hash, role FROM users WHERE email = @p1',
       [normalizedEmail]
     );
 
@@ -97,7 +97,7 @@ export function createAuthService(db = { query: defaultQuery }) {
 
   async function getCurrentUser(userId) {
     const found = await db.query(
-      'SELECT id, name, email, phone, role FROM users WHERE id = $1',
+      'SELECT id, name, email, phone, role FROM users WHERE id = @p1',
       [userId]
     );
 

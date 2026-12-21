@@ -3,7 +3,7 @@ import cors from 'cors';
 import { createApiRouter } from './routes/index.js';
 import { errorHandler, notFoundHandler } from './middlewares/error.middleware.js';
 
-export function createApp({ authService, scheduleService } = {}) {
+export function createApp({ authService, bookingService, scheduleService } = {}) {
   const app = express();
 
   app.use(
@@ -14,7 +14,7 @@ export function createApp({ authService, scheduleService } = {}) {
   );
   app.use(express.json());
 
-  app.use('/api', createApiRouter({ authService, scheduleService }));
+  app.use('/api', createApiRouter({ authService, bookingService, scheduleService }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

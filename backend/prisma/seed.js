@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import bcrypt from 'bcryptjs';
-import { getPool } from '../src/config/db.js';
+import { getPool, query } from '../src/config/db.js';
 
 const SEED_USERS = [
   {
@@ -27,20 +27,36 @@ const SEED_USERS = [
 ];
 
 async function seed() {
-  const pool = getPool();
+  const pool = await getPool();
   try {
     for (const u of SEED_USERS) {
       const passwordHash = await bcrypt.hash(u.password, 10);
-      await pool.query(
-        `INSERT INTO users (name, email, phone, password_hash, role, updated_at)
-         VALUES ($1, $2, $3, $4, $5, NOW())
-         ON CONFLICT (email) DO NOTHING`,
-        [u.name, u.email, u.phone, passwordHash, u.role]
+      await query(
+        `IF NOT EXISTS (SELECT 1 FROM users WHERE email = @p2)
+         BEGIN
+           INSERT INTO users (name, email, phone, password_hash, role, created_at, updated_at)
+           VALUES (@p1, @p2, @p3, @p4, @p5, GETDATE(), GETDATE())
+         END`,
+        [u.name, u.email, u.phone, passwordHash, u.role],
+        pool
       );
     }
-    console.log('Seeded default users successfully');
+
+    await query(
+      `IF NOT EXISTS (SELECT 1 FROM fields WHERE id = 1)
+       BEGIN
+         SET IDENTITY_INSERT fields ON;
+         INSERT INTO fields (id, name, type, status, created_at, updated_at)
+         VALUES (1, N'Sân 7 người - A1', '7v7', 'AVAILABLE', GETDATE(), GETDATE());
+         SET IDENTITY_INSERT fields OFF;
+       END`,
+      [],
+      pool
+    );
+
+    console.log('Seeded default users and field into SQL Server successfully');
   } finally {
-    await pool.end();
+    await pool.close();
   }
 }
 

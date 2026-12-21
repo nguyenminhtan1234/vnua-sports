@@ -15,7 +15,7 @@ function createInMemoryDb(initialUsers = []) {
     async query(sql, params = []) {
       const normalized = sql.replace(/\s+/g, ' ').trim();
 
-      if (normalized.startsWith('SELECT id FROM users WHERE email = $1')) {
+      if (normalized.startsWith('SELECT id FROM users WHERE email = @p1')) {
         const found = users.filter((u) => u.email === params[0]);
         return { rows: found.map((u) => ({ id: u.id })) };
       }
@@ -34,12 +34,12 @@ function createInMemoryDb(initialUsers = []) {
         return { rows: [user] };
       }
 
-      if (normalized.startsWith('SELECT id, name, email, phone, password_hash, role FROM users WHERE email = $1')) {
+      if (normalized.startsWith('SELECT id, name, email, phone, password_hash, role FROM users WHERE email = @p1')) {
         const found = users.filter((u) => u.email === params[0]);
         return { rows: found };
       }
 
-      if (normalized.startsWith('SELECT id, name, email, phone, role FROM users WHERE id = $1')) {
+      if (normalized.startsWith('SELECT id, name, email, phone, role FROM users WHERE id = @p1')) {
         const found = users.filter((u) => u.id === params[0]);
         return { rows: found };
       }

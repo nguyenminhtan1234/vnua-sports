@@ -1,18 +1,16 @@
-version: '3.8'
-
 services:
-  postgres:
-    image: postgres:16-alpine
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
     container_name: vnua_sports_db
     restart: always
     environment:
-      POSTGRES_USER: vnua_admin
-      POSTGRES_PASSWORD: vnua_password_123
-      POSTGRES_DB: vnua_sports
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "Vnua@Password123"
+      MSSQL_PID: "Developer"
     ports:
-      - "5432:5432"
+      - "1433:1433"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - sqlserver_data:/var/opt/mssql
 
   redis:
     image: redis:7-alpine
@@ -22,4 +20,4 @@ services:
       - "6379:6379"
 
 volumes:
-  postgres_data:
+  sqlserver_data:

@@ -3,25 +3,76 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "sqlserver"
   url      = env("DATABASE_URL")
 }
 
-enum UserRole {
-  CUSTOMER
-  STAFF
-  OWNER
-}
+// Lưu ý: Prisma SQL Server không hỗ trợ enum, giá trị được kiểm soát ở tầng service:
+// UserRole: CUSTOMER | STAFF | OWNER
+// SlotStatus: AVAILABLE | BOOKED | IN_USE | MAINTENANCE | TEMP_LOCKED
+// BookingStatus: TEMP_LOCKED | PENDING_CONFIRMATION | CONFIRMED | IN_USE | COMPLETED | CANCELLED | EXPIRED
 
 model User {
-  id           Int      @id @default(autoincrement())
-  name         String
-  email        String   @unique
-  phone        String?
-  passwordHash String   @map("password_hash")
-  role         UserRole @default(CUSTOMER)
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  id           Int       @id @default(autoincrement())
+  name         String    @db.NVarChar(255)
+  email        String    @unique @db.NVarChar(255)
+  phone        String?   @db.NVarChar(50)
+  passwordHash String    @map("password_hash") @db.NVarChar(255)
+  role         String    @default("CUSTOMER") @db.NVarChar(50)
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+  bookings     Booking[]
 
   @@map("users")
+}
+
+model Field {
+  id           Int           @id @default(autoincrement())
+  name         String        @db.NVarChar(255)
+  type         String        @default("7v7") @db.NVarChar(50)
+  status       String        @default("AVAILABLE") @db.NVarChar(50)
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+  bookings     Booking[]
+  bookingSlots BookingSlot[]
+
+  @@map("fields")
+}
+
+model Booking {
+  id            Int           @id @default(autoincrement())
+  code          String        @unique @db.NVarChar(50)
+  userId        Int           @map("user_id")
+  fieldId       Int           @map("field_id")
+  bookingDate   String        @map("booking_date") @db.NVarChar(10)
+  startHour     Float         @map("start_hour")
+  minutes       Int
+  status        String        @default("TEMP_LOCKED") @db.NVarChar(50)
+  paymentMethod String        @default("QR_TRANSFER") @map("payment_method") @db.NVarChar(50)
+  holdExpiresAt DateTime?     @map("hold_expires_at")
+  cancelReason  String?       @map("cancel_reason") @db.NVarChar(500)
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  user  User          @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  field Field         @relation(fields: [fieldId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  slots BookingSlot[]
+
+  @@map("bookings")
+}
+
+model BookingSlot {
+  id            Int     @id @default(autoincrement())
+  bookingId     Int     @map("booking_id")
+  fieldId       Int     @map("field_id")
+  bookingDate   String  @map("booking_date") @db.NVarChar(10)
+  slotIndex     Int     @map("slot_index")
+  status        String  @default("TEMP_LOCKED") @db.NVarChar(50)
+  activeSlotKey String? @map("active_slot_key") @db.NVarChar(100)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  field   Field   @relation(fields: [fieldId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([fieldId, bookingDate, slotIndex])
+  @@map("booking_slots")
 }
