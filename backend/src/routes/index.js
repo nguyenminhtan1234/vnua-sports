@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import { createAuthRouter } from './auth.routes.js';
+import { createScheduleRouter } from './schedule.routes.js';
 import { authenticate, authorize } from '../middlewares/auth.middleware.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 
-export function createApiRouter({ authService } = {}) {
+export function createApiRouter({ authService, scheduleService } = {}) {
   const router = Router();
 
   router.get('/health', (_req, res) => {
@@ -11,6 +12,7 @@ export function createApiRouter({ authService } = {}) {
   });
 
   router.use('/auth', createAuthRouter(authService));
+  router.use('/schedule', createScheduleRouter(scheduleService));
 
   // Tuyến quản trị nhân viên: chỉ STAFF và OWNER
   router.get('/staff/access-check', authenticate, authorize('STAFF', 'OWNER'), (req, res) => {
