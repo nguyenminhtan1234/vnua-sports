@@ -276,6 +276,11 @@ function dateKey(date)
     return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
 }
 
+function formatDate(dateString)
+{
+    return String(dateString).split('-').reverse().join('/');
+}
+
 function dayLabel(date)
 {
     return date.getDate() + ' tháng ' + (date.getMonth() + 1);

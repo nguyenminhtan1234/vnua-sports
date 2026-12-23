@@ -49,6 +49,25 @@ cp .env.example .env
 npm run dev
 ```
 
+## Go-Live 1 cổng (Khuyên dùng)
+
+Backend Express đã được cấu hình phục vụ trực tiếp Frontend tại `/` và API tại `/api/*` trên cùng 1 cổng (mặc định `http://localhost:3000`), không còn hardcode URL hay lệch CORS:
+
+```powershell
+# Khởi động toàn bộ (DB/Redis + Backend + Frontend chung 1 cổng)
+.\scripts\start-golive.ps1
+
+# Hoặc chạy kiểm tra tự động (smoke test) sau khi server đã chạy
+node scripts/smoke-test.mjs --url http://localhost:3000
+```
+
+Khi triển khai với Docker Compose & Nginx (1 cổng `80`), sao chép `.env.staging.example` thành `.env.staging` rồi chạy:
+
+```bash
+docker compose --env-file .env.staging -f docker-compose.staging.yml --profile with-backend up -d --build
+node scripts/smoke-test.mjs --url http://localhost
+```
+
 ## Tài khoản mẫu (sau khi seed)
 
 | Vai trò | Email | Mật khẩu |

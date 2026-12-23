@@ -14,6 +14,28 @@ function safe(value)
 }
 
 // Dùng chung logo, đầu trang và chân trang để chỉ cần sửa ở một nơi.
+function getApiBase()
+{
+    if (window.VNUA_API_BASE)
+    {
+        return String(window.VNUA_API_BASE).replace(/\/+$/, '');
+    }
+
+    if (location.port === '5500' || location.port === '64444')
+    {
+        return `${location.protocol}//${location.hostname}:3000/api`;
+    }
+
+    if (location.protocol === 'http:' || location.protocol === 'https:')
+    {
+        return '/api';
+    }
+
+    return 'http://localhost:3000/api';
+}
+
+window.VNUA_GET_API_BASE = getApiBase;
+
 function showLayout()
 {
     const logo = `

@@ -12,5 +12,3 @@ export function createAuthRouter(authService) {
 
   return router;
 }
-
-export default createAuthRouter();

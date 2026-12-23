@@ -1,5 +1,9 @@
 import { sendSuccess } from '../utils/apiResponse.js';
 
+function getUserId(req) {
+  return req.user?.id ?? req.user?.userId ?? req.user?.sub ?? null;
+}
+
 export function createScheduleController(scheduleService) {
   return {
     getSchedule(req, res, next) {
@@ -15,13 +19,12 @@ export function createScheduleController(scheduleService) {
     lockSlot(req, res, next) {
       try {
         const { date, courtId, slotId, ttlSeconds } = req.body || {};
-        const userId = req.user?.id ?? req.user?.userId ?? req.user?.sub ?? null;
         const data = scheduleService.lockSlot({
           date,
           courtId,
           slotId,
           ttlSeconds,
-          userId,
+          userId: getUserId(req),
         });
         return sendSuccess(res, 200, 'Tạm khóa khung giờ thành công', data);
       } catch (err) {
@@ -32,12 +35,11 @@ export function createScheduleController(scheduleService) {
     unlockSlot(req, res, next) {
       try {
         const { date, courtId, slotId } = req.body || {};
-        const userId = req.user?.id ?? req.user?.userId ?? req.user?.sub ?? null;
         const data = scheduleService.unlockSlot({
           date,
           courtId,
           slotId,
-          userId,
+          userId: getUserId(req),
         });
         return sendSuccess(res, 200, 'Mở khóa khung giờ thành công', data);
       } catch (err) {
@@ -48,12 +50,11 @@ export function createScheduleController(scheduleService) {
     bookSlot(req, res, next) {
       try {
         const { date, courtId, slotId } = req.body || {};
-        const userId = req.user?.id ?? req.user?.userId ?? req.user?.sub ?? null;
         const data = scheduleService.bookSlot({
           date,
           courtId,
           slotId,
-          userId,
+          userId: getUserId(req),
         });
         return sendSuccess(res, 201, 'Đặt sân thành công', data);
       } catch (err) {

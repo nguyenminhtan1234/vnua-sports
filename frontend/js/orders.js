@@ -25,7 +25,7 @@ function orderGroup(order)
 
 function orderTime(order)
 {
-    return order.date.split('-').reverse().join('/') + ' · ' + timeRange(order.hour, order.minutes);
+    return formatDate(order.date) + ' · ' + timeRange(order.hour, order.minutes);
 }
 
 // Danh sách sắp tới xếp theo giờ chơi, lịch sử xếp ngày gần nhất lên trước.

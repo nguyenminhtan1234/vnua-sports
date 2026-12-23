@@ -15,5 +15,3 @@ export function createBookingController(bookingService = defaultBookingService) 
     createBooking,
   };
 }
-
-export const bookingController = createBookingController();

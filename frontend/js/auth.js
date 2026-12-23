@@ -3,7 +3,7 @@ const nameInput = account.querySelector('#name');
 const emailInput = account.querySelector('input[type="email"]');
 const password = account.querySelector('input[type="password"]');
 const message = document.querySelector('[role="status"]');
-const API_BASE = window.VNUA_API_BASE || 'http://localhost:3000/api';
+const API_BASE = window.VNUA_GET_API_BASE();
 
 function showAccount()
 {

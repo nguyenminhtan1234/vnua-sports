@@ -10,5 +10,3 @@ export function createBookingRouter(bookingService) {
 
   return router;
 }
-
-export default createBookingRouter();

@@ -68,7 +68,7 @@ function showSummary(target, order)
 {
     document.querySelector(target).innerHTML = `
         <strong class="name">${safe(order.fieldName)}</strong>
-        <span>${order.date.split('-').reverse().join('/')}</span>
+        <span>${formatDate(order.date)}</span>
         <strong class="slot">${timeRange(order.hour, order.minutes)} · ${order.minutes} phút</strong>
         ${billDetails(order.bill, order.paid, order.status === 'Đã hủy')}`;
 }

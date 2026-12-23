@@ -35,5 +35,3 @@ export function createAuthController(authService = defaultAuthService) {
     getCurrentUser,
   };
 }
-
-export const authController = createAuthController();
