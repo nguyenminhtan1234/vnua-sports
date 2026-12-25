@@ -11,13 +11,6 @@ const SEED_USERS = [
     role: 'OWNER',
   },
   {
-    name: 'Nhân viên Quầy',
-    email: 'staff@vnuasports.vn',
-    phone: '0901000002',
-    password: 'Staff@123',
-    role: 'STAFF',
-  },
-  {
     name: 'Nguyễn Minh Anh',
     email: 'sinhvien1@vnua.edu.vn',
     phone: '0900000000',
