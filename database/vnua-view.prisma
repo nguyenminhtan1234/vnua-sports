@@ -1,0 +1,152 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlserver"
+  url      = env("DATABASE_URL")
+}
+
+model booking_extras {
+  id            Int      @id(map: "PK_booking_extras") @default(autoincrement())
+  booking_id    Int
+  service_id    Int
+  name_snapshot String   @db.NVarChar(100)
+  unit_price    Int
+  quantity      Int
+  phase         String   @db.VarChar(12)
+  bookings      bookings @relation(fields: [booking_id], references: [id], onUpdate: NoAction, map: "FK_booking_extras_booking")
+  services      services @relation(fields: [service_id], references: [id], onUpdate: NoAction, map: "FK_booking_extras_service")
+}
+
+model booking_lines {
+  id         Int      @id(map: "PK_booking_lines") @default(autoincrement())
+  booking_id Int
+  start_slot Int      @db.TinyInt
+  slot_count Int      @db.TinyInt
+  rate_index Int      @db.TinyInt
+  unit_price Int
+  amount     BigInt
+  bookings   bookings @relation(fields: [booking_id], references: [id], onUpdate: NoAction, map: "FK_booking_lines_booking")
+
+  @@unique([booking_id, start_slot], map: "UQ_booking_lines_start")
+}
+
+model booking_slots {
+  id              Int      @id @default(autoincrement())
+  booking_id      Int
+  field_id        Int
+  booking_date    String   @db.NVarChar(10)
+  slot_index      Int
+  status          String   @default("TEMP_LOCKED") @db.NVarChar(50)
+  active_slot_key String?  @db.NVarChar(100)
+  bookings        bookings @relation(fields: [booking_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  fields          fields   @relation(fields: [field_id], references: [id], onUpdate: NoAction)
+
+  @@unique([field_id, booking_date, slot_index])
+}
+
+model bookings {
+  id              Int              @id @default(autoincrement())
+  code            String           @unique @db.NVarChar(50)
+  user_id         Int
+  field_id        Int
+  booking_date    String           @db.NVarChar(10)
+  start_hour      Float
+  minutes         Int
+  status          String           @default("TEMP_LOCKED") @db.NVarChar(50)
+  payment_method  String           @default("QR_TRANSFER") @db.NVarChar(50)
+  hold_expires_at DateTime?
+  cancel_reason   String?          @db.NVarChar(500)
+  created_at      DateTime         @default(now())
+  updated_at      DateTime
+  contact_name    String?          @db.NVarChar(100)
+  contact_phone   String?          @db.NVarChar(25)
+  contact_email   String?          @db.NVarChar(255)
+  original_total  BigInt?
+  deposit         BigInt?
+  total           BigInt?
+  paid            BigInt?
+  checked_in_at   DateTime?
+  checked_out_at  DateTime?
+  booking_extras  booking_extras[]
+  booking_lines   booking_lines[]
+  booking_slots   booking_slots[]
+  fields          fields           @relation(fields: [field_id], references: [id], onUpdate: NoAction)
+  users           users            @relation(fields: [user_id], references: [id], onUpdate: NoAction)
+  payments        payments[]
+}
+
+model field_rates {
+  field_id       Int
+  rate_index     Int    @db.TinyInt
+  price_per_hour Int
+  fields         fields @relation(fields: [field_id], references: [id], onUpdate: NoAction, map: "FK_field_rates_field")
+
+  @@id([field_id, rate_index], map: "PK_field_rates")
+}
+
+model fields {
+  id                  Int                   @id @default(autoincrement())
+  name                String                @db.NVarChar(255)
+  type                String                @default("7v7") @db.NVarChar(50)
+  status              String                @default("AVAILABLE") @db.NVarChar(50)
+  created_at          DateTime              @default(now())
+  updated_at          DateTime
+  address             String?               @db.NVarChar(255)
+  booking_slots       booking_slots[]
+  bookings            bookings[]
+  field_rates         field_rates[]
+  maintenance_windows maintenance_windows[]
+}
+
+model maintenance_windows {
+  id         Int       @id(map: "PK_maintenance_windows") @default(autoincrement())
+  field_id   Int
+  starts_at  DateTime
+  ends_at    DateTime?
+  reason     String?   @db.NVarChar(255)
+  created_by Int
+  fields     fields    @relation(fields: [field_id], references: [id], onUpdate: NoAction, map: "FK_maintenance_windows_field")
+  users      users     @relation(fields: [created_by], references: [id], onUpdate: NoAction, map: "FK_maintenance_windows_user")
+
+  @@index([field_id, starts_at], map: "IX_maintenance_windows_field_start")
+}
+
+model payments {
+  id          Int      @id(map: "PK_payments") @default(autoincrement())
+  booking_id  Int
+  kind        String   @db.VarChar(12)
+  amount      BigInt
+  method      String   @db.VarChar(20)
+  status      String   @db.VarChar(12)
+  occurred_at DateTime @default(dbgenerated("sysutcdatetime()"), map: "DF_payments_occurred")
+  recorded_by Int?
+  request_id  String   @unique(map: "UQ_payments_request") @db.UniqueIdentifier
+  bookings    bookings @relation(fields: [booking_id], references: [id], onUpdate: NoAction, map: "FK_payments_booking")
+  users       users?   @relation(fields: [recorded_by], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "FK_payments_user")
+
+  @@index([status, occurred_at], map: "IX_payments_status_time")
+}
+
+model services {
+  id             Int              @id(map: "PK_services") @default(autoincrement())
+  name           String           @unique(map: "UQ_services_name") @db.NVarChar(100)
+  unit_price     Int
+  is_active      Boolean          @default(true, map: "DF_services_active")
+  booking_extras booking_extras[]
+}
+
+model users {
+  id                  Int                   @id @default(autoincrement())
+  name                String                @db.NVarChar(255)
+  email               String                @unique @db.NVarChar(255)
+  phone               String?               @db.NVarChar(50)
+  password_hash       String                @db.NVarChar(255)
+  role                String                @default("CUSTOMER") @db.NVarChar(50)
+  created_at          DateTime              @default(now())
+  updated_at          DateTime
+  bookings            bookings[]
+  maintenance_windows maintenance_windows[]
+  payments            payments[]
+}
