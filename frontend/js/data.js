@@ -287,6 +287,13 @@ async function loadCatalog()
     }
 }
 
+export async function refreshFields()
+{
+    fields.length = 0;
+    await loadCatalog();
+    return fields;
+}
+
 export async function startPage(init, onExpiry)
 {
     if (!await sessionReady) return;

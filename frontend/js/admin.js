@@ -1,10 +1,10 @@
 import { role, api, readSession, saveSession, safe } from './common.js';
 import {
-    bookings, fields, services, live, startPage, dateKey, isExpired, openHour, closeHour,
+    bookings, fields, services, live, startPage, refreshFields, dateKey, isExpired, openHour, closeHour,
     referenceRates, money, periods, dayTypes
 } from './data.js';
 import { setupOrders, refreshOrders } from './orders.js';
-import { setupReports, showReport } from './reports.js';
+import { setupReports, showReport, populateFieldOptions } from './reports.js';
 
 // Nhân viên và chủ sân cùng quản lý dịch vụ. Chỉ chủ sân được sửa giá thuê sân.
 let owner;
@@ -109,8 +109,19 @@ function editField(field)
                 name: inputs.title.value.trim(), address: inputs.address.value.trim(),
                 players: Number(inputs.players.value), rates: field?.rates || [...referenceRates]
             };
-            await api(field ? '/fields/' + field.id : '/fields', payload, field ? 'PATCH' : 'POST');
-            location.reload();
+            const result = await api(field ? '/fields/' + field.id : '/fields', payload, field ? 'PATCH' : 'POST');
+            await refreshFields();
+            showFields();
+            if (rateField)
+            {
+                rateField.innerHTML = '';
+                for (const item of fields) rateField.add(new Option(item.name, item.id));
+            }
+            populateFieldOptions();
+            document.querySelector('#fieldScope').textContent =
+                result?.message || (field ? 'Cập nhật sân thành công.' : 'Thêm sân thành công.');
+            submit.disabled = false;
+            dialog.close();
         }
         catch (error)
         {

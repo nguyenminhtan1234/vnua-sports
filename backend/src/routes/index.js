@@ -5,6 +5,7 @@ import { createBookingRouter } from './booking.routes.js';
 import { createScheduleRouter } from './schedule.routes.js';
 import { createPricingRouter } from './pricing.routes.js';
 import { createStatsRouter } from './stats.routes.js';
+import { createFieldRouter } from './field.routes.js';
 import { authenticate, authorize } from '../middlewares/auth.middleware.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { query } from '../config/db.js';
@@ -69,6 +70,7 @@ export function createApiRouter({
   scheduleService,
   pricingService,
   statsService,
+  fieldService,
   healthCheck,
 } = {}) {
   const router = Router();
@@ -99,6 +101,7 @@ export function createApiRouter({
   router.use('/bookings', createBookingRouter(bookingService));
   router.use('/schedule', createScheduleRouter(scheduleService));
   router.use('/pricing', createPricingRouter(pricingService));
+  router.use('/fields', createFieldRouter(fieldService));
   router.use('/owner', createStatsRouter(statsService));
 
   // Tuyến quản trị nhân viên: chỉ STAFF và OWNER

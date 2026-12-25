@@ -27,7 +27,7 @@ function setQuickRange(days) {
     if (toInput) toInput.value = dateKey(end);
 }
 
-function populateFieldOptions(byField = []) {
+export function populateFieldOptions(byField = []) {
     if (!fieldSelect) return;
     const current = fieldSelect.value;
     const list = byField.length
