@@ -84,12 +84,20 @@
                     <h2>Doanh thu và công suất sân</h2>
                 </div>
                 <div class="tools">
-                    <select id="period" aria-label="Kỳ thống kê">
-                        <option value="date">Theo ngày</option>
-                        <option value="month">Theo tháng</option>
+                    <label>
+                        <span>Từ ngày</span>
+                        <input type="date" id="reportFrom" aria-label="Từ ngày">
+                    </label>
+                    <label>
+                        <span>Đến ngày</span>
+                        <input type="date" id="reportTo" aria-label="Đến ngày">
+                    </label>
+                    <select id="reportField" aria-label="Lọc theo sân">
+                        <option value="">Tất cả sân</option>
                     </select>
-                    <input type="date" id="reportDate" aria-label="Thời gian thống kê" required>
-                    <button type="button" class="outline" id="reportNow">Hôm nay</button>
+                    <button type="button" class="outline" data-range="1">Hôm nay</button>
+                    <button type="button" class="outline" data-range="7">7 ngày</button>
+                    <button type="button" class="outline" data-range="30">30 ngày</button>
                 </div>
             </div>
             <p class="scope" id="reportSource" role="status"></p>

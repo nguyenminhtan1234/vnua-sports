@@ -1,203 +1,241 @@
-import { role, optionalApi, safe } from './common.js';
+import { api, safe } from './common.js';
 import {
-    bookings, fields, live, closeHour, openHour, hourStep, money, dateKey, orderTime, orderStatus
+    bookings, fields, live, money, dateKey, orderTime, orderStatus
 } from './data.js';
 
-const period = document.querySelector('#period');
-const reportDate = document.querySelector('#reportDate');
+const SLOTS_PER_DAY = 32; // 06:00 - 22:00, khớp backend/src/services/stats.service.js
 
-// Sổ thu theo ngày giao dịch. Nếu chưa có sổ, chỉ dùng số tiền của đơn trong kỳ.
-function collectedInPeriod(order, key, inPeriod)
-{
-    if (!order.payments?.length) return inPeriod ? order.paid || 0 : 0;
-    let total = 0;
-    for (const payment of order.payments)
-    {
-        if (payment.date.startsWith(key)) total += payment.amount;
-    }
-    return total;
-}
-
-// Hai đơn trùng giờ chỉ chiếm một ô 30 phút trên cùng sân.
-function countSlots(slots, order)
-{
-    const end = Math.min(closeHour, order.hour + order.minutes / 60);
-    for (let hour = Math.max(openHour, order.hour); hour < end; hour += hourStep)
-    {
-        slots.add(order.date + '-' + hour);
-    }
-}
-
-function summarizePeriod(key, catalog, orders)
-{
-    const [year, month, day] = key.split('-').map(Number);
-    const days = day ? 1 : new Date(year, month, 0).getDate();
-    const slotCount = days * (closeHour - openHour) / hourStep;
-    const byField = new Map();
-    for (const field of catalog) byField.set(field.id, { slots: new Set(), paid: 0 });
-
-    const rows = [];
-    const excluded = ['TEMP_LOCKED', 'EXPIRED', 'CANCELLED'];
-    let totalRevenue = 0;
-    for (const order of orders)
-    {
-        const inPeriod = order.date.startsWith(key) && !excluded.includes(order.status);
-        const entry = byField.get(order.fieldId);
-        if (entry) entry.paid += collectedInPeriod(order, key, inPeriod);
-        if (!inPeriod) continue;
-        if (entry) countSlots(entry.slots, order);
-        rows.push(order);
-        totalRevenue += order.bill.total;
-    }
-
-    let used = 0;
-    let available = 0;
-    let collectedRevenue = 0;
-    const stats = [];
-    for (const field of catalog)
-    {
-        const { slots, paid } = byField.get(field.id);
-        // Khi thiếu lịch bảo trì, chỉ ước tính theo trạng thái hiện tại.
-        const capacity = field.maintenance ? slots.size : slotCount;
-        stats.push({ name: field.name, used: slots.size, available: capacity, paid });
-        used += slots.size;
-        available += capacity;
-        collectedRevenue += paid;
-    }
-    rows.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-    return {
-        stats, used, available, collectedRevenue, totalRevenue,
-        totalBookings: rows.length, recentBookings: rows.slice(0, 5)
-    };
-}
-
-function percent(used, available)
-{
-    if (!available) return '—';
-    return (used / available).toLocaleString('vi-VN', { style: 'percent', maximumFractionDigits: 1 });
-}
-
-function drawBreakdown(stats)
-{
-    const byAmount = document.querySelector('#measure').value === 'paid';
-    const limit = Math.max(1, ...stats.map(item => item.paid));
-    document.querySelector('#breakdown').innerHTML = stats.map(item => {
-        const width = byAmount ? item.paid / limit : item.used / (item.available || 1);
-        const value = byAmount ? money(item.paid) : percent(item.used, item.available);
-        return `<div class="bar-label"><strong>${safe(item.name)}</strong><b>${value}</b></div>
-            <div class="track"><i style="width:${Math.min(100, 100 * width)}%"></i></div>
-            <small>${item.used / 2} / ${item.available / 2} giờ sân</small>`;
-    }).join('') || '<p>Chưa có sân trong kỳ.</p>';
-}
-
-function showMetrics(report, ratio)
-{
-    const metrics = [
-        ['Doanh thu đã thu', money(report.collectedRevenue)],
-        ['Giá trị đơn', money(report.totalRevenue)],
-        ['Lượt đặt', report.totalBookings],
-        ['Tỷ lệ lấp đầy', ratio]
-    ];
-    document.querySelector('#metrics').innerHTML = metrics.map(([title, value]) =>
-        `<div>${title}<strong>${safe(value)}</strong></div>`).join('');
-}
-
-function showRecent(report)
-{
-    document.querySelector('#recent').innerHTML = report.recentBookings.map(order =>
-        `<div class="entry"><div><strong>${safe(order.fieldName)}</strong>
-            <p>${safe(orderTime(order))}</p></div><span class="badge">${safe(orderStatus(order))}</span>
-            <b>${money(order.bill.total)}</b></div>`).join('') || '<p>Chưa có đơn trong kỳ này.</p>';
-}
-
-function renderReport(overview, detail, source)
-{
-    const report = overview || detail;
-    // Ưu tiên số phút do máy chủ tổng hợp nếu có.
-    const hasMinutes = Number.isFinite(overview?.availableMinutes) && Number.isFinite(overview?.bookedMinutes);
-    const available = hasMinutes ? overview.availableMinutes / 30 : detail.available;
-    const used = hasMinutes ? overview.bookedMinutes / 30 : detail.used;
-    const ratio = percent(used, available);
-    const hasDetails = !overview || live.orders;
-    const showUsage = hasMinutes || hasDetails;
-
-    if (overview) source.textContent = 'Doanh thu từ máy chủ.';
-    else if (live.orders) source.textContent = 'Tổng hợp từ danh sách đơn theo ngày chơi. Chưa có sổ thu theo ngày giao dịch.';
-    else source.textContent = 'Báo cáo trong phiên này. Chỉ tính các phiếu tại quầy và khoản thu được ghi trong tab này.';
-    if (!hasDetails) source.textContent += ' Chưa có dữ liệu chi tiết từng sân.';
-    if (!hasMinutes && hasDetails)
-        source.textContent += ' Công suất ước tính theo tình trạng bảo trì hiện tại.';
-    if (live.orders && overview)
-        source.textContent += ' Biểu đồ từng sân tính theo ngày chơi.';
-
-    showMetrics(report, showUsage ? ratio : '—');
-    showRecent(report);
-    const ring = document.querySelector('#ring');
-    ring.style.setProperty('--fill', (available ? Math.min(100, used * 100 / available) : 0) + '%');
-    ring.querySelector('strong').textContent = showUsage ? ratio : '—';
-    if (!showUsage) ring.style.setProperty('--fill', '0%');
-    document.querySelector('#capacity').textContent = available
-        ? (used / 2) + ' giờ đã đặt trên ' + (available / 2) + ' giờ có thể cho thuê'
-        : 'Không có giờ sân khả dụng.';
-    document.querySelector('#measure').onchange = () => drawBreakdown(detail.stats);
-    document.querySelector('#measure').disabled = !hasDetails;
-    if (hasDetails) drawBreakdown(detail.stats);
-    else document.querySelector('#breakdown').textContent = 'Chưa có dữ liệu chi tiết.';
-    if (!showUsage) document.querySelector('#capacity').textContent = 'Máy chủ chưa cung cấp số giờ sân.';
-}
+const sectionEl = document.querySelector('#reports');
+const fromInput = document.querySelector('#reportFrom');
+const toInput = document.querySelector('#reportTo');
+const fieldSelect = document.querySelector('#reportField');
+const measureSelect = document.querySelector('#measure');
+const sourceEl = document.querySelector('#reportSource');
+const metricsEl = document.querySelector('#metrics');
+const ringEl = document.querySelector('#ring');
+const capacityEl = document.querySelector('#capacity');
+const breakdownEl = document.querySelector('#breakdown');
+const recentEl = document.querySelector('#recent');
 
 let reportVersion = 0;
-export async function showReport()
-{
-    if (role !== 'owner') return;
-    const version = ++reportVersion;
-    const key = reportDate.value;
-    const source = document.querySelector('#reportSource');
-    const section = document.querySelector('#reports');
-    section.classList.add('waiting');
-    if (!key || !reportDate.validity.valid)
-    {
-        source.textContent = 'Chọn ngày hoặc tháng cần xem.';
-        return;
+let lastReport = null;
+
+function setQuickRange(days) {
+    const end = new Date();
+    const start = new Date(end.getTime() - (days - 1) * 24 * 60 * 60 * 1000);
+    if (fromInput) fromInput.value = dateKey(start);
+    if (toInput) toInput.value = dateKey(end);
+}
+
+function populateFieldOptions(byField = []) {
+    if (!fieldSelect) return;
+    const current = fieldSelect.value;
+    const list = byField.length
+        ? byField.map((f) => ({ id: f.fieldId, name: f.fieldName }))
+        : fields.map((f) => ({ id: f.id, name: f.name }));
+
+    fieldSelect.innerHTML = '<option value="">Tất cả sân</option>';
+    for (const item of list) {
+        const opt = document.createElement('option');
+        opt.value = String(item.id);
+        opt.textContent = item.name;
+        fieldSelect.appendChild(opt);
     }
-    const unit = period.value === 'month' ? 'month' : 'day';
-    source.textContent = 'Đang tổng hợp…';
-    try
-    {
-        const overview = await optionalApi('/reports/overview?period=' + unit + '&date=' + key);
-        if (version !== reportVersion) return;
-        const detail = summarizePeriod(key, fields, bookings);
-        if (overview?.period && (overview.period !== unit || overview.date !== key))
-        {
-            throw new Error('Sai kỳ báo cáo');
-        }
-        renderReport(overview, detail, source);
-        section.classList.remove('waiting');
-    }
-    catch
-    {
-        if (version === reportVersion) source.textContent = 'Không đọc được báo cáo. Vui lòng kiểm tra lại kết nối.';
+    if ([...fieldSelect.options].some((o) => o.value === current)) {
+        fieldSelect.value = current;
     }
 }
 
-export function setupReports()
-{
-    const now = document.querySelector('#reportNow');
-    const current = () => dateKey(new Date()).slice(0, period.value === 'month' ? 7 : 10);
-    reportDate.value = current();
-    reportDate.onchange = showReport;
-    now.onclick = () => {
-        reportDate.value = current();
-        showReport();
-    };
-    period.onchange = () => {
-        const month = period.value === 'month';
-        const key = (reportDate.value || current()).slice(0, 7);
-        now.textContent = month ? 'Tháng này' : 'Hôm nay';
-        reportDate.type = period.value;
-        if (month) reportDate.value = key;
-        else if (current().startsWith(key)) reportDate.value = current();
-        else reportDate.value = key + '-01';
-        showReport();
-    };
+function formatPercent(used, available) {
+    if (!available) return '—';
+    return (used / available).toLocaleString('vi-VN', {
+        style: 'percent',
+        maximumFractionDigits: 1,
+    });
+}
+
+function clearReportViews() {
+    lastReport = null;
+    if (metricsEl) metricsEl.innerHTML = '';
+    if (breakdownEl) breakdownEl.innerHTML = '';
+    if (recentEl) recentEl.innerHTML = '';
+    if (capacityEl) capacityEl.textContent = '';
+    if (ringEl) {
+        ringEl.style.setProperty('--fill', '0%');
+        const strong = ringEl.querySelector('strong');
+        if (strong) strong.textContent = '—';
+    }
+}
+
+function renderMetrics(summary, isOwner) {
+    if (!metricsEl) return;
+    const cards = [
+        ['Tổng lượt đặt', summary.totalBookings],
+        ['Đã xác nhận / Hoàn tất', summary.confirmedBookings],
+        ['Đang tạm khóa', summary.tempLockedBookings],
+        ['Đã hủy / Hết hạn', summary.cancelledBookings],
+    ];
+    if (isOwner && summary.totalRevenue !== undefined) {
+        cards.unshift(['Doanh thu ước tính', money(summary.totalRevenue)]);
+    }
+
+    metricsEl.innerHTML = cards
+        .map(([label, value]) => `<div>${safe(label)}<strong>${safe(String(value))}</strong></div>`)
+        .join('');
+}
+
+function renderRing(summary) {
+    if (!ringEl || !capacityEl) return;
+    const used = Number(summary.totalSlotsBooked || 0);
+    const available = Number(summary.totalCapacitySlots || 0);
+    const rate = available ? Math.min(100, Math.max(0, (used * 100) / available)) : 0;
+
+    ringEl.style.setProperty('--fill', `${rate}%`);
+    const strong = ringEl.querySelector('strong');
+    if (strong) strong.textContent = formatPercent(used, available);
+    capacityEl.textContent = available
+        ? `${used / 2} / ${available / 2} giờ sân đã đặt (${used} / ${available} slot 30 phút)`
+        : 'Không có giờ sân khả dụng.';
+}
+
+function renderBreakdown(report) {
+    if (!breakdownEl || !report) return;
+    const { byField, range, isOwner } = report;
+    if (!byField.length) {
+        breakdownEl.innerHTML = '<p>Chưa có dữ liệu sân trong khoảng thời gian đã chọn.</p>';
+        return;
+    }
+
+    if (measureSelect) {
+        const paidOpt = measureSelect.querySelector('option[value="paid"]');
+        if (paidOpt) paidOpt.disabled = !isOwner;
+        if (!isOwner && measureSelect.value === 'paid') measureSelect.value = 'usage';
+    }
+
+    const byAmount = isOwner && (!measureSelect || measureSelect.value === 'paid');
+    const maxRevenue = Math.max(1, ...byField.map((f) => Number(f.revenue || 0)));
+    const perFieldCapacity = Math.max(0, Number(range.days || 1) * SLOTS_PER_DAY);
+
+    breakdownEl.innerHTML = byField.map((f) => {
+        const used = Number(f.slotsBooked || 0);
+        const rev = Number(f.revenue || 0);
+        const ratio = byAmount ? rev / maxRevenue : (perFieldCapacity ? used / perFieldCapacity : 0);
+        const value = byAmount ? money(rev) : formatPercent(used, perFieldCapacity);
+        return `
+            <div class="bar-label">
+                <strong>${safe(f.fieldName)}</strong>
+                <b>${safe(value)}</b>
+            </div>
+            <div class="track"><i style="width:${Math.min(100, Math.max(0, ratio * 100))}%"></i></div>
+            <small>${used / 2} / ${perFieldCapacity / 2} giờ sân · ${f.confirmedBookings}/${f.totalBookings} lượt hợp lệ</small>`;
+    }).join('');
+}
+
+function renderRecent(range, fieldId) {
+    if (!recentEl) return;
+    if (!live.orders) {
+        recentEl.innerHTML = '<p>Chưa có API danh sách đơn để hiển thị lịch đặt gần nhất.</p>';
+        return;
+    }
+    const rows = bookings
+        .filter((order) => {
+            const inDate = order.date >= range.from && order.date <= range.to;
+            const inField = !fieldId || Number(order.fieldId) === Number(fieldId);
+            return inDate && inField;
+        })
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+        .slice(0, 5);
+
+    recentEl.innerHTML = rows.map((order) => `
+        <div class="entry">
+            <div>
+                <strong>${safe(order.fieldName)}</strong>
+                <p>${safe(orderTime(order))}</p>
+            </div>
+            <span class="badge">${safe(orderStatus(order))}</span>
+            <b>${money(order.bill?.total || 0)}</b>
+        </div>`).join('') || '<p>Chưa có đơn trong khoảng thời gian này.</p>';
+}
+
+export async function showReport() {
+    if (!fromInput || !toInput) return;
+    const version = ++reportVersion;
+    const from = fromInput.value;
+    const to = toInput.value;
+    const fieldId = fieldSelect ? fieldSelect.value : '';
+
+    if (sectionEl) sectionEl.classList.add('waiting');
+
+    if (!from || !to) {
+        if (sourceEl) sourceEl.textContent = 'Vui lòng chọn đầy đủ ngày bắt đầu và ngày kết thúc.';
+        clearReportViews();
+        return;
+    }
+    if (from > to) {
+        if (sourceEl) sourceEl.textContent = 'Ngày bắt đầu phải nhỏ hơn hoặc bằng ngày kết thúc.';
+        clearReportViews();
+        return;
+    }
+
+    if (sourceEl) sourceEl.textContent = 'Đang tải dữ liệu thống kê...';
+
+    const params = new URLSearchParams({ from, to });
+    if (fieldId) params.set('fieldId', fieldId);
+
+    try {
+        const data = await api(`/owner/stats?${params.toString()}`);
+        if (version !== reportVersion) return;
+
+        const { summary, byField, role: apiRole, range } = data;
+        const isOwner = apiRole === 'OWNER';
+
+        if (!fieldId) populateFieldOptions(byField);
+
+        lastReport = { byField, range, isOwner };
+        if (sourceEl) {
+            sourceEl.textContent = summary.totalBookings === 0
+                ? `Không có lượt đặt nào từ ${range.from} đến ${range.to}.`
+                : `Dữ liệu thực tế từ ${range.from} đến ${range.to} (${apiRole}). Doanh thu ước tính theo bảng giá máy chủ.`;
+        }
+
+        renderMetrics(summary, isOwner);
+        renderRing(summary);
+        renderBreakdown(lastReport);
+        renderRecent(range, fieldId);
+        if (sectionEl) sectionEl.classList.remove('waiting');
+    } catch (error) {
+        if (version !== reportVersion) return;
+        clearReportViews();
+        if (sourceEl) {
+            if (error.status === 401 || error.status === 403) {
+                sourceEl.textContent = 'Bạn không có quyền xem thống kê (401/403).';
+            } else {
+                sourceEl.textContent = error.status
+                    ? error.message
+                    : 'Không thể kết nối máy chủ để tải thống kê.';
+            }
+        }
+    }
+}
+
+export function setupReports() {
+    if (!fromInput || !toInput) return;
+    setQuickRange(7);
+    populateFieldOptions();
+
+    fromInput.onchange = () => void showReport();
+    toInput.onchange = () => void showReport();
+    if (fieldSelect) fieldSelect.onchange = () => void showReport();
+    if (measureSelect) {
+        measureSelect.onchange = () => {
+            if (lastReport) renderBreakdown(lastReport);
+        };
+    }
+
+    for (const btn of document.querySelectorAll('[data-range]')) {
+        btn.onclick = () => {
+            setQuickRange(Number(btn.dataset.range || 7));
+            void showReport();
+        };
+    }
 }

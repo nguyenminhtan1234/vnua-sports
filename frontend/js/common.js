@@ -102,7 +102,7 @@ export function safe(value)
         .replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 }
 
-function getApiBase()
+export function getApiBase()
 {
     if (window.VNUA_API_BASE)
     {

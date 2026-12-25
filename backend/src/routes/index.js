@@ -4,6 +4,7 @@ import { createAuthRouter } from './auth.routes.js';
 import { createBookingRouter } from './booking.routes.js';
 import { createScheduleRouter } from './schedule.routes.js';
 import { createPricingRouter } from './pricing.routes.js';
+import { createStatsRouter } from './stats.routes.js';
 import { authenticate, authorize } from '../middlewares/auth.middleware.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { query } from '../config/db.js';
@@ -67,6 +68,7 @@ export function createApiRouter({
   bookingService,
   scheduleService,
   pricingService,
+  statsService,
   healthCheck,
 } = {}) {
   const router = Router();
@@ -97,6 +99,7 @@ export function createApiRouter({
   router.use('/bookings', createBookingRouter(bookingService));
   router.use('/schedule', createScheduleRouter(scheduleService));
   router.use('/pricing', createPricingRouter(pricingService));
+  router.use('/owner', createStatsRouter(statsService));
 
   // Tuyến quản trị nhân viên: chỉ STAFF và OWNER
   router.get('/staff/access-check', authenticate, authorize('STAFF', 'OWNER'), (req, res) => {
