@@ -1,9 +1,9 @@
-import { pages, safe } from './modules/common.js';
+import { pages, safe } from './common.js';
 import {
     fields, live, openHour, closeHour, hourStep, durations, duration, today, dateKey, readDate,
     dayLabel, showTime, setupDuration, makeQuery, money, startPage
-} from './modules/data.js';
-import { rateIndex } from './modules/billing.js';
+} from './data.js';
+import { rateIndex } from './billing.js';
 
 const dateInput = document.querySelector('#date');
 const timeInput = document.querySelector('select[name="hour"]');

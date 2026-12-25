@@ -1,240 +1,63 @@
-// Dữ liệu minh họa. Khi tích hợp, thay danh sách sân và lịch mẫu ở đây.
-const fields = JSON.parse(sessionStorage.getItem('vnuaFields')) || [
-    {
-        id: 1,
-        name: 'Sân cỏ nhân tạo VNUA 1',
-        players: 7,
-        address: 'Khu liên hợp thể thao VNUA',
-        distance: 200,
-        rates: [200000, 250000, 300000, 250000, 300000, 400000],
-        rating: 4.9,
-        reviews: 128
-    },
-    {
-        id: 2,
-        name: 'Sân cỏ nhân tạo VNUA 2',
-        players: 5,
-        address: 'Gần khu ký túc xá sinh viên',
-        distance: 350,
-        rates: [150000, 180000, 220000, 180000, 220000, 260000],
-        rating: 4.8,
-        reviews: 96
-    },
-    {
-        id: 3,
-        name: 'Sân bóng trung tâm VNUA',
-        players: 7,
-        address: 'Trâu Quỳ, Gia Lâm, Hà Nội',
-        distance: 500,
-        rates: [220000, 280000, 350000, 270000, 330000, 420000],
-        rating: 4.9,
-        reviews: 214
-    },
-    {
-        id: 4,
-        name: 'Sân vận động VNUA',
-        players: 11,
-        address: 'Khu liên hợp thể thao VNUA',
-        distance: 600,
-        rates: [350000, 400000, 500000, 400000, 500000, 600000],
-        rating: 4.8,
-        reviews: 82,
-        maintenance: true
-    }
-];
+import {
+    page, root, readSession, saveSession, optionalApi, currentUser, sessionReady, showLoadError
+} from './common.js';
 
-// Ba giá đầu của mỗi sân áp dụng từ thứ Hai đến thứ Sáu, ba giá sau cho cuối tuần.
-const openHour = 6;
-const closeHour = 22;
-const hourStep = 0.5;
-const durations = [60, 90, 120];
-const states = ['Còn trống', 'Đã đặt', 'Bảo trì', 'Đang sử dụng', 'Đã qua'];
-const periods = ['06:00 – 16:00', '16:00 – 18:00', '18:00 – 22:00'];
-const dayTypes = ['Thứ 2 – Thứ 6', 'Thứ 7 – CN'];
-const services = JSON.parse(sessionStorage.getItem('vnuaServices')) || [
+export const fields = [];
+export const bookings = [];
+// Chỉ dùng giá tham khảo khi chưa nhận được bảng giá của sân.
+// Ba giá đầu cho ngày thường, ba giá sau cho cuối tuần.
+export const referenceRates = [200000, 250000, 300000, 250000, 300000, 400000];
+
+export const openHour = 6;
+export const closeHour = 22;
+export const hourStep = 0.5;
+export const durations = [60, 90, 120];
+export const states = ['Trống', 'Đã đặt', 'Bảo trì', 'Đang sử dụng', 'Đã qua', 'Tạm giữ', 'Chưa rõ'];
+export const periods = ['06:00 – 16:00', '16:00 – 18:00', '18:00 – 22:00'];
+export const dayTypes = ['Thứ 2 – Thứ 6', 'Thứ 7 – CN'];
+export let services = readSession('vnuaReferenceServices', [
     { name: 'Nước uống', price: 10000 },
     { name: 'Áo tập', price: 5000 },
     { name: 'Thuê bóng', price: 20000 }
-];
+]);
 
-function rateIndex(date, hour)
+const statusLabels = {
+    TEMP_LOCKED: 'Tạm giữ chỗ', PENDING_CONFIRMATION: 'Chờ xác nhận',
+    CONFIRMED: 'Đã xác nhận', IN_USE: 'Đang sử dụng',
+    PENDING_PAYMENT: 'Chờ thanh toán', COMPLETED: 'Hoàn thành',
+    CANCELLED: 'Đã hủy', EXPIRED: 'Hết hạn giữ chỗ'
+};
+
+export function orderStatus(order)
 {
-    const weekend = date.getDay() === 0 || date.getDay() === 6;
-    const offset = weekend ? 3 : 0;
-    if (hour < 16)
-    {
-        return offset;
-    }
-    return hour < 18 ? offset + 1 : offset + 2;
+    return isExpired(order) ? statusLabels.EXPIRED : statusLabels[order.status] || order.status;
 }
 
-// Dùng chung khi khách đặt trước và khi nhân viên nhập món mua tại sân.
-function setupServices(container, selected, onChange)
+export function orderTime(order)
 {
-    container.innerHTML = '';
-    const items = [];
-    for (const [index, service] of services.entries())
-    {
-        // Danh mục chỉ thêm vào cuối. Giữ tên và giá đã ghi trên phiếu khi sửa số lượng.
-        const saved = selected.find(item => item.index === index ||
-            (item.index === undefined && item.name === service.name));
-        const item = saved || service;
-        items.push({ index, name: item.name, price: item.price });
-        container.innerHTML += `
-            <label>
-                <span>${safe(item.name)}<small>${money(item.price)} / đơn vị</small></span>
-                <input type="number" min="0" max="99" value="${item.count || 0}">
-            </label>`;
-    }
-
-    const inputs = container.querySelectorAll('input');
-    container.oninput = function ()
-    {
-        const choices = [];
-        for (const [index, input] of inputs.entries())
-        {
-            const count = Number(input.value);
-            if (count > 0 && input.validity.valid)
-            {
-                choices.push({ ...items[index], count });
-            }
-        }
-        onChange(choices);
-    };
-    container.oninput();
+    return formatDate(order.date) + ' · ' + timeRange(order.hour, order.minutes);
 }
 
-function serviceLine(item)
-{
-    return { label: item.name + ' × ' + item.count, cost: item.price * item.count };
-}
-
-// Tính từng nửa giờ để một lượt chơi có thể đi qua nhiều mức giá.
-function makeBill(field, date, start, minutes, extras = [])
-{
-    const lines = [];
-    let total = 0;
-    let hour = start;
-    const end = start + minutes / 60;
-    while (hour < end)
-    {
-        const from = hour;
-        const rate = field.rates[rateIndex(date, hour)];
-        hour += hourStep;
-        while (hour < end && field.rates[rateIndex(date, hour)] === rate)
-        {
-            hour += hourStep;
-        }
-        const cost = Math.round((hour - from) * rate);
-        lines.push({ label: showTime(from) + ' – ' + showTime(hour), cost });
-        total += cost;
-    }
-
-    for (const item of extras)
-    {
-        const line = serviceLine(item);
-        lines.push(line);
-        total += line.cost;
-    }
-
-    // Chỉ tính cọc một lần trên tiền sân và các món đặt trước.
-    return { lines, total, deposit: Math.round(total * 0.3) };
-}
-
-function paymentLabel(order)
-{
-    if (order.paid === order.bill.total)
-    {
-        return 'Đã thanh toán';
-    }
-    return order.paid > 0 ? 'Đã đặt cọc' : 'Chờ đặt cọc';
-}
-
-function billRow(label, amount)
-{
-    return `<div><span>${safe(label)}</span><b>${money(amount)}</b></div>`;
-}
-
-// Một mẫu chi tiết dùng cho trang đặt sân, phiếu, lịch cá nhân và quản lý.
-function billDetails(bill, paid = 0, cancelled = false)
-{
-    const added = bill.added || [];
-    let html = added.length ? '<strong>Chi phí đặt trước</strong>' : '';
-    for (const line of bill.lines)
-    {
-        html += billRow(line.label, line.cost);
-    }
-    if (added.length)
-    {
-        html += '<strong>Dịch vụ phát sinh</strong>';
-        for (const item of added)
-        {
-            const line = serviceLine(item);
-            html += billRow(line.label, line.cost);
-        }
-    }
-
-    html += `<div class="sum">Tổng cộng <b>${money(bill.total)}</b></div>`;
-    if (paid > 0)
-    {
-        html += billRow('Đã đặt cọc', bill.deposit);
-    }
-    if (paid === bill.total)
-    {
-        html += billRow('Thanh toán tại sân', paid - bill.deposit);
-        html += billRow('Đã thanh toán', paid);
-    }
-    else if (!cancelled)
-    {
-        html += paid ? billRow('Cần thanh toán tại sân', bill.total - paid)
-                     : billRow('Cần đặt cọc (30%)', bill.deposit);
-    }
-    return `<div class="bill">${html}</div>`;
-}
-
-function startTime(date, hour)
+export function startTime(date, hour)
 {
     const time = new Date(date + 'T00:00:00');
     time.setMinutes(hour * 60);
     return time;
 }
 
-// Dùng cùng danh sách đặt sân cho lịch, quản lý và báo cáo.
-function getState(id, date, hour)
-{
-    const key = dateKey(date);
-    const order = bookings.find(item => item.fieldId === id && item.date === key &&
-        item.status !== 'Đã hủy' && hour >= item.hour && hour < item.hour + item.minutes / 60);
-    if (order && order.status === 'Đang sử dụng')
-    {
-        return 3;
-    }
-    if (startTime(key, hour).getTime() < Math.floor(Date.now() / 60000) * 60000)
-    {
-        return 4;
-    }
-    if (order)
-    {
-        return 1;
-    }
-    const field = fields.find(item => item.id === id);
-    return field.maintenance ? 2 : 0;
-}
-
-// Khi có API, gọi thông báo này nếu máy chủ từ chối vì trùng lịch.
-function showConflict()
+export function showConflict()
 {
     alert('Khung giờ này đã có người đặt hoặc không còn trống. Vui lòng chọn giờ khác.');
 }
 
 // Trang chủ gợi ý ba thời lượng. Trên lịch có thể chọn thêm từng 30 phút.
-function validDuration(minutes)
+export function validDuration(minutes)
 {
     return minutes >= durations[0] && minutes <= (closeHour - openHour) * 60 && minutes % 30 === 0;
 }
 
 // Kiểm tra từng nửa giờ trong khoảng chơi.
-function canBook(id, date, hour, minutes)
+export function canBook(field, hour, minutes)
 {
     const end = hour + minutes / 60;
     if (!validDuration(minutes) || hour % hourStep !== 0 || hour < openHour || end > closeHour)
@@ -244,7 +67,7 @@ function canBook(id, date, hour, minutes)
 
     for (let time = hour; time < end; time += hourStep)
     {
-        if (getState(id, date, time) !== 0)
+        if (getState(field, time) !== slotState.free)
         {
             return false;
         }
@@ -252,77 +75,66 @@ function canBook(id, date, hour, minutes)
     return true;
 }
 
-function getHours(id, date, minutes)
-{
-    const hours = [];
-    for (let hour = openHour; hour < closeHour; hour += hourStep)
-    {
-        if (canBook(id, date, hour, minutes))
-        {
-            hours.push(hour);
-        }
-    }
-    return hours;
-}
-
-function pad(number)
+export function pad(number)
 {
     return String(number).padStart(2, '0');
 }
 
 // Ngày theo giờ địa phương để không bị lệch ngày khi chuyển trang.
-function dateKey(date)
+export function dateKey(date)
 {
     return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
 }
 
-function formatDate(dateString)
+export function formatDate(dateString)
 {
     return String(dateString).split('-').reverse().join('/');
 }
 
-function dayLabel(date)
+export function dayLabel(date)
 {
     return date.getDate() + ' tháng ' + (date.getMonth() + 1);
 }
 
-function showTime(hour)
+export function showTime(hour)
 {
     return pad(Math.floor(hour)) + ':' + pad((hour % 1) * 60);
 }
 
-function timeRange(hour, minutes)
+export function timeRange(hour, minutes)
 {
     return showTime(hour) + ' – ' + showTime(hour + minutes / 60);
 }
 
-function money(price)
+const vnd = new Intl.NumberFormat('vi-VN');
+
+export function money(price)
 {
-    return price.toLocaleString('vi-VN') + 'đ';
+    return vnd.format(price) + 'đ';
 }
 
 // Truyền lựa chọn trên URL, không đưa dữ liệu cá nhân vào đây.
-function makeQuery(id, date, hour, minutes)
+export function makeQuery(id, date, hour, minutes)
 {
     return `?field=${id}&date=${dateKey(date)}&hour=${hour}&duration=${minutes}`;
 }
 
-const params = new URLSearchParams(location.search);
-const today = new Date();
+export const params = new URLSearchParams(location.search);
+export const today = new Date();
 today.setHours(0, 0, 0, 0);
 
-function readDate(value)
+export function readDate(value)
 {
     const date = new Date(value + 'T00:00:00');
     return date >= today ? date : new Date(today);
 }
 
-let playDate = readDate(params.get('date'));
-const requestedDuration = Number(params.get('duration'));
-let duration = validDuration(requestedDuration) ? requestedDuration : durations[0];
+export const playDate = readDate(params.get('date'));
+export const requestedDuration = Number(params.get('duration'));
+export let duration = validDuration(requestedDuration) ? requestedDuration : durations[0];
 
 // Giữ cả khoảng chơi dài hơn 2 giờ khi đi từ lịch sang chi tiết sân.
-function setupDuration(onChange)
+export function setupDuration(onChange)
 {
     const select = document.querySelector('#duration');
     const limit = Math.max(duration, durations[durations.length - 1]);
@@ -339,49 +151,179 @@ function setupDuration(onChange)
     return select;
 }
 
-// Chỉ lưu dữ liệu minh họa trong tab hiện tại. Không gửi thông tin lên máy chủ.
-function saveBookings()
+// Chỉ giữ phiếu do POST /bookings trả về trong phiên của người đặt.
+export function isExpired(order)
 {
-    sessionStorage.setItem('vnuaBookings', JSON.stringify(bookings));
+    return order.status === 'EXPIRED' || (order.status === 'TEMP_LOCKED' &&
+        Boolean(order.holdExpiresAt) && Date.parse(order.holdExpiresAt) <= Date.now());
 }
 
-// Mỗi sân có một đơn mẫu. Lịch hôm trước và hôm sau không chiếm giờ chơi hôm nay.
-function sampleBookings()
+export function saveBookings(rows = bookings)
 {
-    const samples = [];
-    function add(days, field, hour, minutes, status, mine)
+    saveSession('vnuaReceipts', { userId: currentUser.id, bookings: rows });
+}
+
+export const live = { fields: false, services: false, orders: false };
+export let calendar = { slots: null, orders: new Map() };
+export const slotState = { free: 0, booked: 1, maintenance: 2, inUse: 3, past: 4, held: 5, unknown: 6 };
+
+// Lập bảng tra một lần mỗi khi đổi ngày, thay vì tìm lại mọi đơn cho từng ô.
+function indexSlots(result)
+{
+    const slots = new Map();
+    for (const field of result.fields)
     {
-        const date = new Date(today);
-        date.setDate(date.getDate() + days);
-        const bill = makeBill(field, date, hour, minutes);
-        let paid = bill.deposit;
-        if (status === 'Hoàn thành')
+        const row = new Map();
+        for (const slot of field.slots)
         {
-            paid = bill.total;
+            let state = slot.state;
+            if (!Number.isInteger(state) || !states[state]) state = slotState.unknown;
+            if (field.maintenance && state === slotState.free) state = slotState.maintenance;
+            row.set(slot.hour, state);
         }
-        if (status === 'Chờ xác nhận')
-        {
-            paid = 0;
-        }
-        samples.push({
-            code: 'VNUA-' + (1001 + samples.length),
-            fieldId: field.id,
-            fieldName: field.name,
-            date: dateKey(date),
-            hour, minutes, bill, paid, status, mine,
-            name: mine ? 'Nguyễn Minh Anh' : 'Trần Tuấn Anh',
-            phone: '0900000000',
-            method: 'Tại sân'
+        slots.set(field.id, row);
+    }
+    return slots;
+}
+
+function indexOrders(key)
+{
+    const rows = new Map();
+    for (const order of bookings)
+    {
+        if (order.date !== key || order.status === 'CANCELLED' || isExpired(order)) continue;
+        if (!rows.has(order.fieldId)) rows.set(order.fieldId, []);
+        rows.get(order.fieldId).push(order);
+    }
+    return rows;
+}
+
+export async function loadCalendar(date)
+{
+    const key = dateKey(date);
+    const result = await optionalApi('/fields/schedule?date=' + key);
+    if (result && (result.date !== key || result.hourStep !== hourStep || !Array.isArray(result.fields)))
+    {
+        throw new Error('Sai định dạng lịch');
+    }
+    return {
+        midnight: startTime(key, 0).getTime(),
+        slots: result ? indexSlots(result) : null,
+        orders: indexOrders(key)
+    };
+}
+
+export function setCalendar(value)
+{
+    calendar = value;
+}
+
+// Ưu tiên trạng thái máy chủ. Chỉ suy ra lịch từ phiếu khi API lịch chưa có.
+export function getState(field, hour)
+{
+    const { slots, orders, midnight } = calendar;
+    const state = slots?.get(field.id)?.get(hour);
+    const order = state == null && orders.get(field.id)?.find(item =>
+        hour >= item.hour && hour < item.hour + item.minutes / 60 && !isExpired(item));
+
+    if (state === slotState.inUse || order?.status === 'IN_USE') return slotState.inUse;
+    const currentMinute = Math.floor(Date.now() / 60000) * 60000;
+    if (midnight + hour * 3600000 < currentMinute) return slotState.past;
+    if (slots && state !== slotState.free) return state ?? slotState.unknown;
+    if (!slots && order) return order.status === 'TEMP_LOCKED' ? slotState.held : slotState.booked;
+    return field.maintenance ? slotState.maintenance : slotState.free;
+}
+
+export function normalizeOrder(row)
+{
+    return {
+        ...row, name: row.contactName ?? row.name, phone: row.contactPhone ?? row.phone,
+        date: row.date ?? row.bookingDate, hour: row.hour ?? row.startHour,
+        method: row.paymentMethod ?? row.method
+    };
+}
+
+async function readOrders()
+{
+    const data = await optionalApi(page === 'admin' ? '/bookings' : '/bookings/my');
+    if (data === null) return;
+    if (!Array.isArray(data)) throw new Error('Sai định dạng danh sách đơn');
+    live.orders = true;
+    bookings.splice(0, bookings.length, ...data.map(normalizeOrder));
+}
+
+async function loadFields()
+{
+    const rows = await optionalApi('/fields');
+    live.fields = rows !== null;
+    if (live.fields) return rows;
+
+    const response = await fetch(root + 'data/fields.json', { cache: 'no-store' });
+    if (!response.ok) throw new Error('Không tải được danh sách sân');
+    return response.json();
+}
+
+async function loadServices()
+{
+    const catalog = await optionalApi('/services');
+    live.services = catalog !== null;
+    if (live.services) services = catalog;
+}
+
+async function loadCatalog()
+{
+    const rows = await loadFields();
+    const rates = readSession('vnuaReferenceRates', {});
+    const holds = readSession('vnuaMaintenance', {});
+    for (const row of rows)
+    {
+        const maintenance = row.maintenance ?? (row.status !== 'AVAILABLE');
+        fields.push({
+            ...row, players: row.players ?? Number(row.type.split('v')[0]),
+            originalMaintenance: maintenance,
+            maintenance: maintenance || (!live.fields && Boolean(holds[row.id])),
+            rates: row.rates ?? rates[row.id] ?? [...referenceRates]
         });
     }
-
-    const hour = Math.max(openHour, Math.min(new Date().getHours(), closeHour - 1));
-    add(1, fields[0], 17, 90, 'Chờ xác nhận', true);
-    add(0, fields[1], 20, 120, 'Đã xác nhận', true);
-    add(0, fields[2], hour, 60, 'Đang sử dụng', false);
-    add(-1, fields[3], 7, 60, 'Hoàn thành', true);
-    return samples;
 }
 
-const bookings = JSON.parse(sessionStorage.getItem('vnuaBookings')) || sampleBookings();
-saveBookings();
+export async function startPage(init, onExpiry)
+{
+    if (!await sessionReady) return;
+    try
+    {
+        const saved = readSession('vnuaReceipts');
+        if (currentUser && saved?.userId === currentUser.id && Array.isArray(saved.bookings))
+        {
+            bookings.push(...saved.bookings);
+        }
+        const tasks = [loadCatalog()];
+        if (['admin', 'booking', 'payment'].includes(page)) tasks.push(loadServices());
+        if (['admin', 'my-bookings'].includes(page)) tasks.push(readOrders());
+        const receipt = page === 'payment' && params.has('code');
+        if (['field-detail', 'booking', 'payment'].includes(page) && !receipt)
+        {
+            tasks.push(loadCalendar(playDate).then(setCalendar));
+        }
+        await Promise.all(tasks);
+    }
+    catch
+    {
+        showLoadError();
+        return;
+    }
+    if (!fields.length && !['my-bookings', 'admin', 'payment'].includes(page))
+    {
+        document.querySelector('main').innerHTML = '<p class="content" role="status">Chưa có sân nào.</p>';
+        return;
+    }
+    init();
+
+    // Cập nhật các trang đang mở mà không tải lại biểu mẫu đang nhập.
+    if (!onExpiry) return;
+    for (const order of bookings)
+    {
+        if (!order.holdExpiresAt || isExpired(order)) continue;
+        setTimeout(() => onExpiry(order), Date.parse(order.holdExpiresAt) - Date.now() + 50);
+    }
+}

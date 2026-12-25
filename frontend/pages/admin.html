@@ -6,10 +6,7 @@
     <title>Quản lý sân | VNUA Sports</title>
     <link rel="stylesheet" href="../css/common.css">
     <link rel="stylesheet" href="../css/admin.css">
-    <script defer src="../js/common.js"></script>
-    <script defer src="../js/data.js"></script>
-    <script defer src="../js/orders.js"></script>
-    <script defer src="../js/admin.js"></script>
+    <script type="module" src="../js/admin.js"></script>
 </head>
 
 <body data-page="admin">
@@ -17,7 +14,7 @@
     <main class="wrap workspace">
         <div class="heading">
             <div>
-                <p class="eyebrow"><span id="roleName"></span> · Bản demo</p>
+                <p class="eyebrow"><span id="roleName"></span> · Điều hành</p>
                 <h1>Quản lý sân</h1>
             </div>
             <a href="schedule.html" class="button">+ Đặt tại quầy</a>
@@ -28,31 +25,32 @@
             <a href="#orders">Lịch đặt</a>
             <a href="#fields">Sân bóng</a>
             <a href="#rates">Giá &amp; dịch vụ</a>
-            <a href="#reports" data-owner>Thống kê</a>
         </div>
         <!-- Dùng chung cách hiển thị đơn cho khách hàng và nhân viên -->
         <section id="orders" class="panel">
-            <h2>Tình trạng sân hôm nay</h2>
+            <h2>Tình trạng sân</h2>
             <div id="fieldStatus"></div>
             <div class="toolbar">
                 <h2>Danh sách đặt sân</h2>
                 <select id="filter" aria-label="Lọc lịch đặt">
                     <option value="all">Tất cả lịch</option>
                     <option value="next">Sắp tới</option>
-                    <option value="playing">Đang hoạt động</option>
+                    <option value="playing">Đang sử dụng</option>
                     <option value="checkout">Chờ thanh toán</option>
-                    <option value="history">Lịch sử</option>
                     <option value="cancelled">Đã hủy</option>
+                    <option value="history">Lịch sử</option>
                 </select>
             </div>
+            <input id="orderSearch" type="search" aria-label="Tìm đơn" placeholder="Mã đơn, sân, tên hoặc số điện thoại">
+            <p id="orderScope" class="note" role="status"></p>
             <div id="list"></div>
         </section>
         <section id="fields" class="panel" hidden>
             <div class="toolbar">
                 <h2>Quản lý sân bóng</h2>
-                <button class="outline" id="addField" data-owner>+ Thêm sân</button>
+                <button id="newField" data-owner class="outline">+ Thêm sân</button>
             </div>
-            <p class="note">Bật bảo trì để ngừng nhận lịch mới. Các đơn đã có vẫn được giữ để nhân viên liên hệ khách.</p>
+            <p id="fieldScope" class="note" role="status"></p>
             <div id="fieldList"></div>
         </section>
 
@@ -62,7 +60,7 @@
                     <h2>Bảng giá theo giờ</h2>
                     <select id="rateField" aria-label="Chọn sân sửa giá"></select>
                 </div>
-                <p class="note">Nhập giá thuê mỗi giờ theo bội số của 1.000đ, tối thiểu 1.000đ. Giá mới chỉ áp dụng cho lượt đặt mới.</p>
+                <p class="note" id="rateScope">Giá tham khảo chỉ lưu trong tab này.</p>
                 <form id="rateForm">
                     <div id="priceInputs"></div>
                     <button class="button">Lưu bảng giá</button>
@@ -71,32 +69,30 @@
             </div>
             <div class="panel">
                 <div class="toolbar">
-                    <h2>Dịch vụ đi kèm</h2>
+                    <h2 id="serviceTitle">Dịch vụ tham khảo trong phiên</h2>
                     <button class="outline" id="addService">+ Thêm dịch vụ</button>
                 </div>
                 <div id="serviceList"></div>
             </div>
         </section>
 
-        <section id="reports" hidden>
-            <div class="toolbar">
-                <h2>Thống kê lịch đặt</h2>
+        <dialog id="fieldEditor" aria-labelledby="fieldTitle">
+            <form id="fieldForm" class="stack">
+                <h2 id="fieldTitle">Thông tin sân</h2>
+                <label>Tên sân<input name="title" required maxlength="100" pattern=".*\S.*"></label>
+                <label>Loại sân<select name="players">
+                    <option value="5">5 người</option><option value="7">7 người</option><option value="11">11 người</option>
+                </select></label>
+                <label>Địa chỉ<input name="address" maxlength="180" pattern=".*\S.*" required></label>
+                <p class="note" role="status"></p>
                 <div class="tools">
-                    <select id="period" aria-label="Kỳ thống kê">
-                        <option value="date">Theo ngày</option>
-                        <option value="month">Theo tháng</option>
-                    </select>
-                    <input type="date" id="reportDate" aria-label="Thời gian thống kê">
+                    <button class="button">Lưu sân</button>
+                    <button class="outline" id="closeField" type="button">Đóng</button>
                 </div>
-            </div>
-            <div id="metrics"></div>
-            <div class="panel">
-                <h2>Lịch đặt gần nhất trong kỳ</h2>
-                <div id="recent"></div>
-            </div>
-        </section>
+            </form>
+        </dialog>
 
-        <!-- Thêm và sửa dùng chung biểu mẫu -->
+        <!-- Dịch vụ tham khảo -->
         <dialog id="editor" aria-labelledby="editTitle">
             <form id="editForm" class="stack">
                 <h2 id="editTitle"></h2>
@@ -105,24 +101,12 @@
                     <input name="title" maxlength="70" pattern=".*\S.*" required>
                 </label>
                 <label>
-                    <span>Địa chỉ</span>
-                    <input name="address" maxlength="100" required>
-                </label>
-                <label>
-                    <span>Loại sân</span>
-                    <select name="players">
-                        <option value="5">Sân 5 người</option>
-                        <option value="7">Sân 7 người</option>
-                        <option value="11">Sân 11 người</option>
-                    </select>
-                </label>
-                <label>
                     <span>Đơn giá (đồng)</span>
                     <input name="price" type="number" min="1" max="100000000" required>
                 </label>
-                <p id="newHint" class="note">Sân mới dùng bảng giá của sân đầu tiên. Bạn có thể sửa trong mục Giá &amp; dịch vụ.</p>
                 <div class="tools">
                     <button class="button">Lưu</button>
+                    <p role="status" class="note"></p>
                     <button class="outline" type="button" id="dismiss">Đóng</button>
                 </div>
             </form>
@@ -133,19 +117,6 @@
                 <button class="close" aria-label="Đóng">×</button>
             </form>
             <div id="info"></div>
-            <div class="tools" id="commands"></div>
-        </dialog>
-        <dialog id="serviceDialog" aria-labelledby="serviceTitle">
-            <form method="dialog" class="toolbar">
-                <h2 id="serviceTitle">Dịch vụ phát sinh</h2>
-                <button class="close" aria-label="Đóng">×</button>
-            </form>
-            <form id="serviceForm" class="stack">
-                <p class="note">Nhập tổng số lượng mua thêm tại sân. Đặt về 0 để bỏ món.</p>
-                <div id="addedServices" class="services"></div>
-                <div id="preview" class="bill" aria-live="polite"></div>
-                <button class="button">Lưu dịch vụ</button>
-            </form>
         </dialog>
     </main>
     <footer></footer>

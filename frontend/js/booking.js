@@ -1,10 +1,10 @@
-import { api, currentUser, isStaff, page, readSession, saveSession, safe } from './modules/common.js';
+import { api, currentUser, isStaff, page, readSession, saveSession, safe } from './common.js';
 import {
     fields, bookings, live, setupDuration, startPage, duration, playDate, pad, dateKey, makeQuery,
     money, canBook, timeRange, formatDate, loadCalendar, setCalendar, saveBookings, orderStatus,
     isExpired, requestedDuration, params, showConflict
-} from './modules/data.js';
-import { previewBill, billDetails, setupServices, servicePayload } from './modules/billing.js';
+} from './data.js';
+import { previewBill, billDetails, setupServices, servicePayload } from './billing.js';
 
 const draftKey = 'vnuaDraft';
 let field, hour, query, contact;

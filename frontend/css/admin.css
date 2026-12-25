@@ -199,8 +199,7 @@
     background: #eef1ee;
 }
 
-.cancelled,
-.danger
+.cancelled
 {
     color: #a42c28;
     background: #fff0ec;
@@ -234,24 +233,11 @@ dialog::backdrop
     margin-top: 16px;
 }
 
-#serviceForm .note
-{
-    margin: 0;
-}
-
-#info .bill,
-#preview
+#info .bill
 {
     padding: 14px;
     border-radius: 14px;
     background: var(--paper);
-}
-
-#preview > div:last-child
-{
-    border-top: 1px solid var(--line);
-    color: var(--green);
-    font-weight: 700;
 }
 
 #editForm label,
@@ -287,8 +273,7 @@ dialog::backdrop
 }
 
 .rates,
-#fieldStatus,
-#metrics
+#fieldStatus
 {
     display: grid;
     gap: 16px;
@@ -318,39 +303,6 @@ dialog::backdrop
     border: 1px solid var(--line);
     padding: 14px;
     border-radius: 14px;
-}
-
-#metrics
-{
-    grid-template-columns: 1fr 1fr;
-}
-
-#metrics div
-{
-    padding: 20px;
-    background: white;
-    border-radius: 18px;
-    border: 1px solid var(--line);
-    color: var(--muted);
-    font-size: 14px;
-}
-
-#metrics div:first-child
-{
-    background: var(--pale);
-}
-
-#metrics strong
-{
-    display: block;
-    margin-top: 8px;
-    font-size: clamp(18px, 2vw, 28px);
-    color: var(--ink);
-}
-
-#recent
-{
-    margin-top: 16px;
 }
 
 @media (max-width: 760px)
@@ -387,14 +339,54 @@ dialog::backdrop
         grid-template-columns: 1fr;
     }
 
-    #metrics div
-    {
-        padding: 12px;
-    }
-
     .workspace input,
     .workspace select
     {
         font-size: 16px;
+    }
+}
+
+/* Sổ quầy và báo cáo */
+#orderSearch
+{
+    width: min(100%, 390px);
+}
+
+.scope
+{
+    color: #465b4d;
+    background: #eef3eb;
+    padding: 11px 16px;
+    border-radius: 12px;
+    font-size: 14px;
+    margin: 14px 0;
+}
+#commands form, #fieldForm input, #fieldForm select
+{
+    width: 100%;
+}
+
+#fieldForm label
+{
+    display: grid;
+    gap: 6px;
+}
+
+#orderMessage
+{
+    margin-top: 10px;
+    color: #99392d;
+}
+
+@media (max-width: 480px)
+{
+    .tabs
+    {
+        gap: 4px;
+    }
+
+    .tabs a
+    {
+        padding: 8px;
     }
 }

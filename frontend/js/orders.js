@@ -1,210 +1,257 @@
-// Khách chỉ xem đơn cá nhân. Nhân viên và chủ sân xem tất cả đơn trên trang quản lý.
-const managing = page === 'admin' && isStaff;
+import { page, api, safe, isStaff } from './common.js';
+import {
+    orderTime, orderStatus, startTime, isExpired, bookings, services, dateKey, money,
+    normalizeOrder, live, saveBookings, startPage
+} from './data.js';
+import { extraTotal, billDetails, setupServices, servicePayload } from './billing.js';
+
 const filter = document.querySelector('#filter');
 const list = document.querySelector('#list');
 const details = document.querySelector('#details');
-const commands = document.querySelector('#commands');
 
 function orderGroup(order)
 {
-    if (order.status === 'Đã hủy')
-    {
-        return 'cancelled';
-    }
-    if (order.status === 'Đang sử dụng')
-    {
-        return 'playing';
-    }
-    if (order.status === 'Chờ thanh toán')
-    {
-        return 'checkout';
-    }
+    if (order.status === 'CANCELLED') return 'cancelled';
+    if (order.status === 'COMPLETED') return 'history';
+    if (order.status === 'IN_USE') return 'playing';
+    if (order.status === 'PENDING_PAYMENT') return 'checkout';
     const end = startTime(order.date, order.hour + order.minutes / 60);
-    return order.status === 'Hoàn thành' || end <= new Date() ? 'history' : 'next';
+    return isExpired(order) || end <= new Date() ? 'history' : 'next';
 }
 
-function orderTime(order)
+const search = document.querySelector('#orderSearch');
+const localDesk = () => page === 'admin' && !live.orders;
+let onOrderChange;
+
+function orderRow({ order, group })
 {
-    return formatDate(order.date) + ' · ' + timeRange(order.hour, order.minutes);
+    const row = document.createElement('article');
+    row.className = 'order';
+    row.innerHTML = `
+        <div>
+            <small>${safe(order.code)}</small>
+            <h3>${safe(order.fieldName)}</h3>
+            <p>${safe(orderTime(order))}</p>
+        </div>
+        <div>
+            <span class="badge ${group}">${safe(orderStatus(order))}</span>
+        </div>
+        <div><strong>${live.orders ? '' : 'Tạm tính '}${money(order.bill.total)}</strong>
+            <p>${live.orders ? 'Đã thu' : 'Ghi nhận trong phiên'} ${money(order.paid || 0)}</p></div>
+        <button class="outline">Chi tiết</button>`;
+    row.querySelector('button').onclick = () => showOrder(order);
+    return row;
 }
 
-// Danh sách sắp tới xếp theo giờ chơi, lịch sử xếp ngày gần nhất lên trước.
 function showOrders()
 {
-    list.innerHTML = '';
-    // Nếu hai đơn có cùng giờ chơi, ưu tiên đơn tạo sau.
-    const rows = bookings.filter(order => managing || order.mine).reverse();
-    rows.sort(function (a, b)
+    const query = search.value.trim().toLowerCase();
+    const group = filter.value;
+    const rows = [];
+    for (const order of bookings)
     {
-        const first = startTime(a.date, a.hour);
-        const second = startTime(b.date, b.hour);
-        return filter.value === 'next' ? first - second : second - first;
-    });
-
-    for (const order of rows)
-    {
-        const group = orderGroup(order);
-        if (filter.value !== 'all' && filter.value !== group)
-        {
-            continue;
-        }
-        const row = document.createElement('article');
-        row.className = 'order';
-        row.innerHTML = `
-            <div>
-                <small>${order.code} ${managing ? '· ' + safe(order.name) : ''}</small>
-                <h3>${safe(order.fieldName)}</h3>
-                <p>${orderTime(order)}</p>
-            </div>
-            <div>
-                <span class="badge ${group}">${order.status}</span>
-                <p>${group === 'cancelled' ? '' : paymentLabel(order)}</p>
-            </div>
-            <strong>${money(order.bill.total)}</strong>
-            <button class="outline">Chi tiết</button>`;
-        row.querySelector('button').onclick = function ()
-        {
-            showOrder(order);
-        };
-        list.append(row);
+        const category = orderGroup(order);
+        if (group !== 'all' && category !== group) continue;
+        const text = [order.code, order.fieldName, order.name, order.phone].join(' ');
+        if (!text.toLowerCase().includes(query)) continue;
+        rows.push({ order, group: category, time: startTime(order.date, order.hour) });
     }
-    if (!list.children.length)
-    {
-        list.textContent = 'Chưa có lịch đặt phù hợp.';
-    }
+
+    // Nếu trùng giờ, ưu tiên đơn tạo sau. Lịch sắp tới xếp từ gần đến xa.
+    rows.reverse();
+    const direction = group === 'next' ? 1 : -1;
+    rows.sort((a, b) => direction * (a.time - b.time));
+    list.replaceChildren(...rows.map(orderRow));
+    if (!rows.length) list.textContent = 'Chưa có lịch đặt phù hợp.';
 }
 
-// Lưu thay đổi rồi làm mới cả danh sách và phiếu đang mở.
-function updateOrder(order)
+function orderScope()
 {
-    saveBookings();
-    showOrders();
-    showOrder(order);
-}
-
-function addButton(label, onClick)
-{
-    const button = document.createElement('button');
-    button.className = label === 'Hủy lịch' ? 'outline danger' : 'button';
-    button.textContent = label;
-    button.onclick = onClick;
-    commands.append(button);
-}
-
-function addAction(label, order, change, question = label + ' cho đơn ' + order.code + '?')
-{
-    addButton(label, function ()
-    {
-        if (confirm(question))
-        {
-            change();
-            updateOrder(order);
-        }
-    });
-}
-
-// Chỉ cập nhật phiếu khi bấm Lưu. Đóng cửa sổ sẽ bỏ các thay đổi vừa nhập.
-function editServices(order)
-{
-    const dialog = document.querySelector('#serviceDialog');
-    const form = document.querySelector('#serviceForm');
-    const bill = order.bill;
-    const original = bill.lines.reduce((sum, line) => sum + line.cost, 0);
-    let added = [];
-    let total = original;
-
-    setupServices(form.querySelector('.services'), bill.added || [], function (items)
-    {
-        // Tính lại từ chi phí đặt trước để tránh cộng trùng khi sửa. Giữ nguyên cọc đã thu.
-        added = items;
-        const extra = items.reduce((sum, item) => sum + item.price * item.count, 0);
-        total = original + extra;
-        form.querySelector('#preview').innerHTML =
-            billRow('Dịch vụ phát sinh', extra) +
-            billRow('Tổng cộng', total) +
-            billRow('Đã đặt cọc', order.paid) +
-            billRow('Cần thanh toán tại sân', total - order.paid);
-    });
-
-    form.onsubmit = function (event)
-    {
-        event.preventDefault();
-        bill.added = added;
-        bill.total = total;
-        dialog.close();
-        updateOrder(order);
-    };
-    dialog.showModal();
+    if (live.orders) return 'Dữ liệu từ máy chủ.';
+    if (localDesk()) return 'Sổ quầy trong phiên. Các thay đổi chỉ nằm trong tab này, chưa đồng bộ máy chủ.';
+    return 'Để thay đổi hoặc hủy lịch, vui lòng liên hệ quầy.';
 }
 
 function showOrder(order)
 {
-    const cancelled = order.status === 'Đã hủy';
-    const paid = order.paid === order.bill.total;
-    const checkout = order.status === 'Chờ thanh toán' || order.status === 'Hoàn thành';
-    const playing = order.status === 'Đang sử dụng';
-    const future = startTime(order.date, order.hour) > new Date();
-    document.querySelector('#info').innerHTML = `
-        <small>${order.code} · ${order.status}</small>
+    const paid = order.paid || 0;
+    const expiry = order.status === 'TEMP_LOCKED' && order.holdExpiresAt
+        ? '<p>Hạn giữ chỗ ' + new Date(order.holdExpiresAt).toLocaleString('vi-VN') + '</p>' : '';
+    const info = document.querySelector('#info');
+    info.innerHTML = `
+        <small>${safe(order.code)} · ${safe(orderStatus(order))}</small>
         <h3>${safe(order.fieldName)}</h3>
-        <p>${orderTime(order)} · ${order.minutes} phút</p>
-        <p>${safe(order.name)} · ${safe(order.phone)}</p>
-        <p>${order.method}${cancelled ? '' : ' · ' + paymentLabel(order)}</p>
-        ${billDetails(order.bill, order.paid, cancelled)}
-        ${cancelled ? '<p>Đơn đã hủy. Liên hệ quầy nếu cần đối chiếu tiền cọc.</p>' : ''}`;
+        <p>${safe(orderTime(order))} · ${Number(order.minutes)} phút</p>
+        <p>${safe(order.name || '')} · ${safe(order.phone || '')}</p>
+        ${expiry}
+        <h3>${live.orders ? 'Hóa đơn' : 'Chi phí dự kiến'}</h3>
+        ${billDetails(order.bill, paid)}
+        <p class="scope">${orderScope()}</p>
+        <div id="commands" class="tools"></div>
+        <p id="orderMessage" role="status"></p>`;
+    const commands = info.querySelector('#commands');
+    showCommands(order, commands);
+    details.dataset.code = order.code;
+    if (!details.open) details.showModal();
+}
 
-    commands.innerHTML = '';
-    if (managing && !cancelled)
+function addButton(container, label, action, secondary = false)
+{
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = secondary ? 'outline' : 'button';
+    button.textContent = label;
+    button.onclick = action;
+    container.append(button);
+}
+
+function showCommands(order, commands)
+{
+    if (isExpired(order) || ['COMPLETED', 'CANCELLED'].includes(order.status)) return;
+    const paid = order.paid || 0;
+    const start = startTime(order.date, order.hour);
+    const end = startTime(order.date, order.hour + order.minutes / 60);
+    const now = new Date();
+    const beforePlay = ['PENDING_CONFIRMATION', 'TEMP_LOCKED', 'CONFIRMED'].includes(order.status);
+
+    function command(label, action, body, method)
     {
-        if (playing)
-        {
-            if (!paid)
-            {
-                addButton('+ Thêm dịch vụ', () => editServices(order));
-            }
-            addAction('Trả sân', order, function ()
-            {
-                order.status = paid ? 'Hoàn thành' : 'Chờ thanh toán';
-            }, 'Xác nhận trả sân? Sau bước này bạn sẽ không thể sửa dịch vụ phát sinh.');
-        }
-        else if (checkout && !paid)
-        {
-            const balance = money(order.bill.total - order.paid);
-            addAction('Thu đủ tiền', order, function ()
-            {
-                order.paid = order.bill.total;
-                order.status = 'Hoàn thành';
-            }, 'Đã thu đủ ' + balance + ' còn lại của đơn ' + order.code + '?');
-        }
-        else if (!checkout)
-        {
-            if (order.status === 'Chờ xác nhận')
-            {
-                addAction('Xác nhận lịch', order, () => order.status = 'Đã xác nhận');
-            }
-            if (!order.paid)
-            {
-                addAction('Nhận cọc', order, () => order.paid = order.bill.deposit);
-            }
-            const sameDay = order.date === dateKey(today);
-            const inUse = bookings.some(item => item.fieldId === order.fieldId && item.status === 'Đang sử dụng');
-            if (order.status === 'Đã xác nhận' && order.paid && sameDay && !inUse && orderGroup(order) !== 'history')
-            {
-                addAction('Nhận sân', order, () => order.status = 'Đang sử dụng');
-            }
-        }
+        addButton(commands, label, () => changeOrder(order, commands, action, label, body, method));
     }
 
-    // Khách chỉ hủy trước giờ bắt đầu. Khóa đơn đã nhận sân hoặc đã thu đủ.
-    if (!cancelled && !checkout && !playing && !paid && (managing || future))
+    if (live.orders && beforePlay && paid < order.bill.total && (page === 'admin' || start > now))
     {
-        addAction('Hủy lịch', order, () => order.status = 'Đã hủy');
+        command('Hủy lịch', 'cancel', {}, 'POST');
     }
-    if (!details.open)
+    if (!isStaff || page !== 'admin') return;
+
+    if (order.status === 'PENDING_CONFIRMATION' && end > now)
     {
-        details.showModal();
+        command('Xác nhận lịch', 'confirm');
+    }
+    if (['PENDING_CONFIRMATION', 'CONFIRMED'].includes(order.status) && end > now && paid < order.bill.deposit)
+    {
+        command('Nhận cọc ' + money(order.bill.deposit - paid), 'deposit');
+    }
+    if (order.status === 'CONFIRMED' && paid >= order.bill.deposit && order.date === dateKey(now) && end > now)
+    {
+        const occupied = bookings.some(item => item.fieldId === order.fieldId && item.status === 'IN_USE');
+        if (!occupied) command('Nhận sân', 'check-in');
+    }
+    if (order.status === 'IN_USE')
+    {
+        if (services.length && (live.services || localDesk()))
+        {
+            addButton(commands, 'Dịch vụ phát sinh', () => editExtras(order, commands), true);
+        }
+        command('Trả sân', 'check-out');
+    }
+    if (order.status === 'PENDING_PAYMENT' && paid < order.bill.total)
+    {
+        command('Thu nốt ' + money(order.bill.total - paid), 'collect-payment');
     }
 }
 
-filter.onchange = showOrders;
-showOrders();
+function editExtras(order, commands)
+{
+    const form = document.createElement('form');
+    form.className = 'stack';
+    form.innerHTML = `<h3>Dịch vụ phát sinh</h3><div class="services"></div>
+        <p class="balance"></p>
+        <button class="button">Lưu dịch vụ</button>`;
+    commands.replaceChildren(form);
+    const original = order.bill.total - extraTotal(order.bill.added);
+    const balance = form.querySelector('.balance');
+    let items = [];
+    setupServices(form.querySelector('.services'), order.bill.added || [], selected => {
+        items = selected;
+        balance.textContent = 'Còn lại ' + money(original + extraTotal(items) - (order.paid || 0));
+    });
+    form.onsubmit = event => {
+        event.preventDefault();
+        const data = localDesk() ? items : servicePayload(items);
+        changeOrder(order, commands, 'extras', 'Cập nhật dịch vụ', { items: data }, 'PUT');
+    };
+    addButton(commands, 'Quay lại', () => showOrder(order), true);
+}
+
+async function changeOrder(order, commands, action, label, body, method = 'PATCH')
+{
+    if (commands.inert || isExpired(order)) return;
+    const warning = localDesk() ? '\nChỉ ghi trong phiên này.' : '';
+    if (!confirm(label + ' · ' + order.code + '?' + warning)) return;
+
+    commands.inert = true;
+    const message = details.querySelector('#orderMessage');
+    message.textContent = 'Đang cập nhật…';
+    try
+    {
+        let updated;
+        if (live.orders)
+        {
+            const path = '/bookings/' + encodeURIComponent(order.code) + '/' + action;
+            updated = normalizeOrder(await api(path, body, method));
+            if (updated.code !== order.code || !updated.bill) throw new Error('Phản hồi không hợp lệ.');
+        }
+        else
+        {
+            if (!isStaff || !localDesk()) throw new Error('Chỉ nhân viên được ghi sổ tại quầy.');
+            updated = recordAtDesk(order, action, body);
+            saveBookings(bookings.map(item => item === order ? updated : item));
+        }
+        Object.assign(order, updated);
+        refreshOrders(order);
+        onOrderChange?.();
+    }
+    catch (error)
+    {
+        commands.inert = false;
+        message.textContent = error.status === 404 ? 'Máy chủ chưa hỗ trợ thao tác này.' : error.message;
+    }
+}
+
+// Sao chép trước khi ghi sổ để đơn gốc không đổi nếu lưu thất bại.
+function recordAtDesk(order, action, body)
+{
+    const next = structuredClone(order);
+    const bill = next.bill;
+    if (action === 'confirm') next.status = 'CONFIRMED';
+    else if (action === 'check-in') next.status = 'IN_USE';
+    else if (action === 'extras')
+    {
+        bill.total += extraTotal(body.items) - extraTotal(bill.added);
+        bill.added = body.items;
+    }
+    else if (action === 'check-out') next.status = next.paid >= bill.total ? 'COMPLETED' : 'PENDING_PAYMENT';
+    else if (action === 'deposit' || action === 'collect-payment')
+    {
+        const target = action === 'deposit' ? bill.deposit : bill.total;
+        const amount = target - (next.paid || 0);
+        if (amount <= 0) throw new Error('Khoản này đã thu.');
+        next.payments ??= [];
+        next.payments.push({ date: dateKey(new Date()), amount });
+        next.paid = target;
+        if (action === 'collect-payment') next.status = 'COMPLETED';
+    }
+    else throw new Error('Chưa hỗ trợ thao tác này.');
+    return next;
+}
+
+export function setupOrders(onChange)
+{
+    onOrderChange = onChange;
+    search.oninput = showOrders;
+    document.querySelector('#orderScope').textContent = live.orders
+        ? 'Danh sách từ máy chủ.'
+        : 'Chỉ có phiếu trong tab này. Hãy lưu mã đơn trước khi đăng xuất.';
+    filter.onchange = showOrders;
+    showOrders();
+}
+
+export function refreshOrders(order)
+{
+    showOrders();
+    if (details.open && details.dataset.code === order.code) showOrder(order);
+}
+
+if (page === 'my-bookings') startPage(setupOrders, refreshOrders);

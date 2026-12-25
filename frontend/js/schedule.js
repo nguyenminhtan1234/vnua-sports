@@ -1,11 +1,11 @@
-import { safe } from './modules/common.js';
+import { safe } from './common.js';
 import {
     fields, states, live, slotState, playDate, hourStep, openHour, closeHour, duration,
     validDuration, dateKey, readDate, today, dayLabel, timeRange, showTime, money, params,
     periods, dayTypes, calendar, getState, canBook, makeQuery, startPage, showConflict,
     loadCalendar, setCalendar
-} from './modules/data.js';
-import { previewBill } from './modules/billing.js';
+} from './data.js';
+import { previewBill } from './billing.js';
 
 const dateInput = document.querySelector('#date');
 const grid = document.querySelector('#grid');

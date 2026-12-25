@@ -6,9 +6,7 @@
     <title>Lịch đặt của tôi | VNUA Sports</title>
     <link rel="stylesheet" href="../css/common.css">
     <link rel="stylesheet" href="../css/admin.css">
-    <script defer src="../js/common.js"></script>
-    <script defer src="../js/data.js"></script>
-    <script defer src="../js/orders.js"></script>
+    <script type="module" src="../js/orders.js"></script>
 </head>
 
 <body data-page="my-bookings">
@@ -16,7 +14,7 @@
     <main class="wrap workspace">
         <div class="heading">
             <div>
-                <p class="eyebrow">Khách hàng · Bản demo</p>
+                <p class="eyebrow">Khách hàng</p>
                 <h1>Lịch đặt của tôi</h1>
             </div>
             <a href="schedule.html" class="button">+ Đặt lịch mới</a>
@@ -30,10 +28,12 @@
                     <option value="next">Sắp tới</option>
                     <option value="playing">Đang sử dụng</option>
                     <option value="checkout">Chờ thanh toán</option>
-                    <option value="history">Lịch sử</option>
                     <option value="cancelled">Đã hủy</option>
+                    <option value="history">Lịch sử</option>
                 </select>
             </div>
+            <input id="orderSearch" type="search" aria-label="Tìm đơn" placeholder="Mã đơn, sân, tên hoặc số điện thoại">
+            <p id="orderScope" class="note" role="status"></p>
             <div id="list"></div>
         </section>
         <dialog id="details" aria-labelledby="detailTitle">
@@ -42,7 +42,6 @@
                 <button class="close" aria-label="Đóng">×</button>
             </form>
             <div id="info"></div>
-            <div class="tools" id="commands"></div>
         </dialog>
     </main>
     <footer></footer>
