@@ -41,14 +41,35 @@ function showDetail()
     setText('#players', field.players);
     setText('#date', playDate.toLocaleDateString('vi-VN', { dateStyle: 'full' }));
 
-    function showRent()
+    async function showRent()
     {
-        const bill = makeBill(field, playDate, hour, duration);
+        let bill = makeBill(field, playDate, hour, duration);
+        try
+        {
+            const apiBase = window.VNUA_API_BASE || 'http://localhost:3000/api';
+            const res = await fetch(`${apiBase}/bookings/quote`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    fieldId: field.id,
+                    date: dateKey(playDate),
+                    hour,
+                    minutes: duration,
+                }),
+            });
+            if (res.ok)
+            {
+                const body = await res.json();
+                if (body?.data?.total !== undefined) bill = body.data;
+            }
+        }
+        catch {}
+
         setText('.time', timeRange(hour, duration));
         setText('.cost', money(bill.total));
         const rent = document.querySelector('#rent');
         rent.innerHTML = '';
-        for (const line of bill.lines)
+        for (const line of bill.lines || [])
         {
             rent.innerHTML += `<p>${line.label} · ${money(line.cost)}</p>`;
         }

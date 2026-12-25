@@ -84,8 +84,32 @@ function showSelection()
     document.querySelector('#time').textContent = selected
         ? dayLabel(playDate) + ' · ' + timeRange(start, minutes) + ' · ' + minutes + ' phút'
         : 'Chọn giờ trên bảng lịch';
-    const total = selected ? makeBill(selected, playDate, start, minutes).total : 0;
-    document.querySelector('#total').textContent = money(total);
+    const totalEl = document.querySelector('#total');
+    const fallbackTotal = selected ? makeBill(selected, playDate, start, minutes).total : 0;
+    totalEl.textContent = money(fallbackTotal);
+
+    if (selected && validDuration(minutes))
+    {
+        const apiBase = window.VNUA_API_BASE || 'http://localhost:3000/api';
+        fetch(`${apiBase}/bookings/quote`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                fieldId: selected.id,
+                date: dateKey(playDate),
+                hour: start,
+                minutes,
+            }),
+        })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((body) => {
+                if (body?.data?.total !== undefined)
+                {
+                    totalEl.textContent = money(body.data.total);
+                }
+            })
+            .catch(() => {});
+    }
     notice.textContent = minutes === 30 ? 'Chọn thêm ít nhất một ô liền kề để đủ 60 phút.' : '';
     clearButton.disabled = !selected;
     nextButton.disabled = !validDuration(minutes);
