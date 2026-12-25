@@ -68,36 +68,6 @@ export function createFieldService(db = { query: defaultQuery }) {
     return (res.rows || []).map(mapFieldRow);
   }
 
-  async function createField(payload = {}) {
-    const name = typeof payload.name === 'string' ? payload.name.trim() : '';
-    if (!name || name.length > 100) {
-      throw new AppError(400, 'Tên sân không hợp lệ (1–100 ký tự)');
-    }
-
-    const { type } = resolveTypeAndPlayers(payload);
-    const status = payload.maintenance ? 'MAINTENANCE' : 'AVAILABLE';
-
-    const existing = await db.query('SELECT id FROM fields WHERE name = @p1', [name]);
-    if (existing.rows.length > 0) {
-      throw new AppError(409, 'Tên sân đã tồn tại');
-    }
-
-    try {
-      const inserted = await db.query(
-        `INSERT INTO fields (name, type, status, created_at, updated_at)
-         OUTPUT INSERTED.id, INSERTED.name, INSERTED.type, INSERTED.status, INSERTED.created_at, INSERTED.updated_at
-         VALUES (@p1, @p2, @p3, GETDATE(), GETDATE())`,
-        [name, type, status]
-      );
-      return mapFieldRow(inserted.rows[0]);
-    } catch (err) {
-      if (err?.number === 2627 || err?.number === 2601 || err?.code === 'P2002') {
-        throw new AppError(409, 'Tên sân đã tồn tại');
-      }
-      throw err;
-    }
-  }
-
   async function updateField(idParam, payload = {}) {
     const id = Number(idParam);
     if (!Number.isInteger(id) || id <= 0) {
@@ -167,7 +137,6 @@ export function createFieldService(db = { query: defaultQuery }) {
 
   return {
     listFields,
-    createField,
     updateField,
   };
 }

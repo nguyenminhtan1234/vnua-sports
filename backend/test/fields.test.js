@@ -16,8 +16,15 @@ function createFieldsMockDb() {
       created_at: new Date(),
       updated_at: new Date(),
     },
+    {
+      id: 2,
+      name: 'Sân 5 người - Test',
+      type: '5v5',
+      status: 'AVAILABLE',
+      created_at: new Date(),
+      updated_at: new Date(),
+    },
   ];
-  let nextId = 2;
 
   return {
     async query(sql, params = []) {
@@ -31,26 +38,8 @@ function createFieldsMockDb() {
         return { rows: fields.filter((f) => f.name === params[0] && f.id !== params[1]).map((f) => ({ id: f.id })) };
       }
 
-      if (norm.startsWith('SELECT id FROM fields WHERE name = @p1')) {
-        return { rows: fields.filter((f) => f.name === params[0]).map((f) => ({ id: f.id })) };
-      }
-
       if (norm.startsWith('SELECT id, name, type, status, created_at, updated_at FROM fields WHERE id = @p1')) {
         return { rows: fields.filter((f) => f.id === params[0]) };
-      }
-
-      if (norm.startsWith('INSERT INTO fields')) {
-        const [name, type, status] = params;
-        const created = {
-          id: nextId++,
-          name,
-          type,
-          status,
-          created_at: new Date(),
-          updated_at: new Date(),
-        };
-        fields.push(created);
-        return { rows: [created] };
       }
 
       if (norm.startsWith('UPDATE fields SET name = @p2')) {
@@ -69,7 +58,7 @@ function createFieldsMockDb() {
   };
 }
 
-describe('Fields CRUD API & RBAC', () => {
+describe('Field listing, updates and access control', () => {
   let server;
   let baseUrl;
   let ownerToken;
@@ -101,72 +90,56 @@ describe('Fields CRUD API & RBAC', () => {
     const res = await fetch(`${baseUrl}/fields`);
     assert.equal(res.status, 200);
     const body = await res.json();
-    assert.equal(body.data.length, 1);
+    assert.equal(body.data.length, 2);
     assert.equal(body.data[0].name, 'Sân 7 người - A1');
   });
 
-  it('blocks unauthenticated (401), CUSTOMER (403), STAFF (403) on POST/PATCH', async () => {
-    const noAuth = await fetch(`${baseUrl}/fields`, {
+  it('does not expose POST /fields, even to OWNER', async () => {
+    const res = await fetch(`${baseUrl}/fields`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ownerToken}` },
       body: JSON.stringify({ name: 'Sân mới', players: 5 }),
     });
-    assert.equal(noAuth.status, 401);
-
-    const cust = await fetch(`${baseUrl}/fields`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customerToken}` },
-      body: JSON.stringify({ name: 'Sân mới', players: 5 }),
-    });
-    assert.equal(cust.status, 403);
-
-    const staff = await fetch(`${baseUrl}/fields/1`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${staffToken}` },
-      body: JSON.stringify({ name: 'Sân sửa' }),
-    });
-    assert.equal(staff.status, 403);
+    assert.equal(res.status, 404);
   });
 
-  it('allows OWNER to create (201), reject duplicate (409), reject invalid (400), update (200), and return 404 for missing ID', async () => {
-    const badCreate = await fetch(`${baseUrl}/fields`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ownerToken}` },
-      body: JSON.stringify({ name: '', players: 9 }),
-    });
-    assert.equal(badCreate.status, 400);
-
-    const created = await fetch(`${baseUrl}/fields`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ownerToken}` },
-      body: JSON.stringify({ name: 'Sân 5 người - Test', players: 5 }),
-    });
-    assert.equal(created.status, 201);
-    const createdBody = await created.json();
-    assert.equal(createdBody.data.type, '5v5');
-    const newId = createdBody.data.id;
-
-    const dup = await fetch(`${baseUrl}/fields`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ownerToken}` },
-      body: JSON.stringify({ name: 'Sân 5 người - Test', players: 5 }),
-    });
-    assert.equal(dup.status, 409);
-
-    const updated = await fetch(`${baseUrl}/fields/${newId}`, {
+  function patchField(id, payload, token = ownerToken) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return fetch(`${baseUrl}/fields/${id}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ownerToken}` },
-      body: JSON.stringify({ name: 'Sân 11 người - Test', players: 11 }),
+      headers,
+      body: JSON.stringify(payload),
     });
+  }
+
+  it('blocks unauthenticated users, CUSTOMER and STAFF from updating fields', async () => {
+    const payload = { name: 'Sân sửa' };
+    assert.equal((await patchField(2, payload, null)).status, 401);
+    assert.equal((await patchField(2, payload, customerToken)).status, 403);
+    assert.equal((await patchField(2, payload, staffToken)).status, 403);
+  });
+
+  it('validates changes and lets OWNER update an existing field', async () => {
+    const invalid = await patchField(2, { players: 9 });
+    assert.equal(invalid.status, 400);
+
+    const duplicate = await patchField(2, { name: 'Sân 7 người - A1' });
+    assert.equal(duplicate.status, 409);
+
+    const updated = await patchField(2, { name: 'Sân 11 người - Test', players: 11 });
     assert.equal(updated.status, 200);
     const updatedBody = await updated.json();
     assert.equal(updatedBody.data.type, '11v11');
 
-    const missing = await fetch(`${baseUrl}/fields/9999`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ownerToken}` },
-      body: JSON.stringify({ name: 'Không tồn tại' }),
-    });
+    const missing = await patchField(9999, { name: 'Không tồn tại' });
     assert.equal(missing.status, 404);
+  });
+
+  it('keeps the maintenance endpoint for existing fields', async () => {
+    const res = await patchField('2/maintenance', { maintenance: true });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.data.maintenance, true);
   });
 });

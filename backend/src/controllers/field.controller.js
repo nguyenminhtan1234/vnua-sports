@@ -11,15 +11,6 @@ export function createFieldController(fieldService = defaultFieldService) {
     }
   }
 
-  async function createField(req, res, next) {
-    try {
-      const created = await fieldService.createField(req.body || {});
-      return sendSuccess(res, 201, 'Thêm sân bóng thành công', created);
-    } catch (err) {
-      return next(err);
-    }
-  }
-
   async function updateField(req, res, next) {
     try {
       const updated = await fieldService.updateField(req.params.id, req.body || {});
@@ -42,7 +33,6 @@ export function createFieldController(fieldService = defaultFieldService) {
 
   return {
     listFields,
-    createField,
     updateField,
     toggleMaintenance,
   };
