@@ -95,7 +95,7 @@ export function createBookingService(
     });
   }
 
-  async function getBookingByCode(code, requester = null) {
+  async function getBookingByCode(code, requester) {
     const normalizedCode = String(code || '').trim().toUpperCase();
     const snapshot = snapshotsByCode.get(normalizedCode);
 
@@ -103,8 +103,8 @@ export function createBookingService(
       throw new AppError(404, 'Không tìm thấy đơn đặt sân');
     }
 
-    const isStaff = requester?.role === 'STAFF' || requester?.role === 'OWNER';
-    if (requester && !isStaff && snapshot.userId !== requester.id) {
+    const isCustomerBooking = requester?.role === 'CUSTOMER' && snapshot.userId === requester.id;
+    if (requester?.role !== 'OWNER' && !isCustomerBooking) {
       throw new AppError(403, 'Bạn không có quyền xem đơn đặt sân này');
     }
 

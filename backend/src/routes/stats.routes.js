@@ -6,7 +6,7 @@ export function createStatsRouter(statsService) {
   const router = Router();
   const controller = createStatsController(statsService);
 
-  router.get('/stats', authenticate, authorize('STAFF', 'OWNER'), controller.getStats);
+  router.get('/stats', authenticate, authorize('OWNER'), controller.getStats);
 
   return router;
 }

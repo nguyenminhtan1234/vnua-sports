@@ -40,11 +40,10 @@ function createStatsMockDb() {
   };
 }
 
-describe('Owner/Staff Stats API & RBAC', () => {
+describe('Owner Stats API & RBAC', () => {
   let server;
   let baseUrl;
   let ownerToken;
-  let staffToken;
   let customerToken;
 
   before(async () => {
@@ -52,7 +51,6 @@ describe('Owner/Staff Stats API & RBAC', () => {
     const app = createApp({ statsService });
 
     ownerToken = jwt.sign({ sub: 1, email: 'owner@vnuasports.vn', role: 'OWNER' }, process.env.JWT_SECRET);
-    staffToken = jwt.sign({ sub: 2, email: 'staff@vnuasports.vn', role: 'STAFF' }, process.env.JWT_SECRET);
     customerToken = jwt.sign({ sub: 3, email: 'sv@vnua.edu.vn', role: 'CUSTOMER' }, process.env.JWT_SECRET);
 
     await new Promise((resolve) => {
@@ -78,15 +76,17 @@ describe('Owner/Staff Stats API & RBAC', () => {
     assert.equal(custRes.status, 403);
   });
 
-  it('allows STAFF to view operational stats without revenue fields', async () => {
+  it('allows OWNER to view overall stats including revenue', async () => {
     const res = await fetch(`${baseUrl}/owner/stats?from=2026-12-20&to=2026-12-21`, {
-      headers: { Authorization: `Bearer ${staffToken}` },
+      headers: { Authorization: `Bearer ${ownerToken}` },
     });
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.data.summary.totalBookings, 3);
-    assert.equal(body.data.summary.totalRevenue, undefined);
-    assert.equal(body.data.byField[0].revenue, undefined);
+    assert.equal(body.data.role, 'OWNER');
+    assert.equal(body.data.byField.length, 2);
+    assert.ok(body.data.summary.totalRevenue > 0);
+    assert.equal(body.data.summary.totalRevenue, body.data.byField[0].revenue);
   });
 
   it('allows OWNER to view full stats including revenue and filters by fieldId', async () => {

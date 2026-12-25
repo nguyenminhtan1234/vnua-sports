@@ -52,6 +52,9 @@ export function createStatsService({
   pricingService = defaultPricingService,
 } = {}) {
   async function getStats({ from: fromParam, to: toParam, fieldId: fieldIdParam, role }) {
+    if (role !== 'OWNER') {
+      throw new AppError(403, 'Chỉ quản lý được xem thống kê');
+    }
     const { from, to, days } = parseAndValidateRange(fromParam, toParam);
 
     let fieldId = null;
@@ -138,24 +141,7 @@ export function createStatsService({
     const occupancyRate =
       totalCapacitySlots > 0 ? Number(((totalSlotsBooked / totalCapacitySlots) * 100).toFixed(1)) : 0;
 
-    const isOwner = String(role || '').toUpperCase() === 'OWNER';
-
-    const byField = Array.from(byFieldMap.values()).map((item) => {
-      const base = {
-        fieldId: item.fieldId,
-        fieldName: item.fieldName,
-        totalBookings: item.totalBookings,
-        confirmedBookings: item.confirmedBookings,
-        tempLockedBookings: item.tempLockedBookings,
-        cancelledBookings: item.cancelledBookings,
-        slotsBooked: item.slotsBooked,
-      };
-      if (isOwner) {
-        base.revenue = item.revenue;
-      }
-      return base;
-    });
-
+    const byField = Array.from(byFieldMap.values());
     const summary = {
       totalBookings: bookings.length,
       confirmedBookings: byStatus.confirmed,
@@ -164,15 +150,12 @@ export function createStatsService({
       totalSlotsBooked,
       totalCapacitySlots,
       occupancyRate,
+      totalRevenue,
     };
-
-    if (isOwner) {
-      summary.totalRevenue = totalRevenue;
-    }
 
     return {
       range: { from, to, days, fieldId },
-      role: String(role || '').toUpperCase(),
+      role,
       summary,
       byStatus,
       byField,

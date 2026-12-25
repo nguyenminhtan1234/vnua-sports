@@ -62,7 +62,6 @@ describe('Field listing, updates and access control', () => {
   let server;
   let baseUrl;
   let ownerToken;
-  let staffToken;
   let customerToken;
 
   before(async () => {
@@ -70,7 +69,6 @@ describe('Field listing, updates and access control', () => {
     const app = createApp({ fieldService });
 
     ownerToken = jwt.sign({ sub: 1, email: 'owner@vnuasports.vn', role: 'OWNER' }, process.env.JWT_SECRET);
-    staffToken = jwt.sign({ sub: 2, email: 'staff@vnuasports.vn', role: 'STAFF' }, process.env.JWT_SECRET);
     customerToken = jwt.sign({ sub: 3, email: 'sv@vnua.edu.vn', role: 'CUSTOMER' }, process.env.JWT_SECRET);
 
     await new Promise((resolve) => {
@@ -113,11 +111,10 @@ describe('Field listing, updates and access control', () => {
     });
   }
 
-  it('blocks unauthenticated users, CUSTOMER and STAFF from updating fields', async () => {
+  it('blocks unauthenticated users and CUSTOMER from updating fields', async () => {
     const payload = { name: 'Sân sửa' };
     assert.equal((await patchField(2, payload, null)).status, 401);
     assert.equal((await patchField(2, payload, customerToken)).status, 403);
-    assert.equal((await patchField(2, payload, staffToken)).status, 403);
   });
 
   it('validates changes and lets OWNER update an existing field', async () => {

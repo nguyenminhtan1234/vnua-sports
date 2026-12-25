@@ -8,7 +8,7 @@ datasource db {
 }
 
 // Lưu ý: Prisma SQL Server không hỗ trợ enum, giá trị được kiểm soát ở tầng service:
-// UserRole: CUSTOMER | STAFF | OWNER
+// UserRole: CUSTOMER | OWNER
 // SlotStatus: AVAILABLE | BOOKED | IN_USE | MAINTENANCE | TEMP_LOCKED
 // BookingStatus: TEMP_LOCKED | PENDING_CONFIRMATION | CONFIRMED | IN_USE | COMPLETED | CANCELLED | EXPIRED
 

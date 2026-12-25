@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { AppError } from '../utils/apiResponse.js';
+import { isSupportedRole } from '../utils/roles.js';
 
 function getJwtSecret() {
   const secret = process.env.JWT_SECRET;
@@ -25,6 +26,9 @@ export function authenticate(req, _res, next) {
 
   try {
     const decoded = jwt.verify(token, getJwtSecret());
+    if (!isSupportedRole(decoded.role)) {
+      return next(new AppError(401, 'Vai trò tài khoản không được hỗ trợ'));
+    }
     req.user = {
       id: decoded.sub,
       email: decoded.email,
@@ -38,7 +42,7 @@ export function authenticate(req, _res, next) {
 
 /**
  * Kiểm soát quyền truy cập theo vai trò (RBAC).
- * @param {...string} allowedRoles - Danh sách vai trò được phép (VD: 'STAFF', 'OWNER')
+ * @param {...string} allowedRoles - Danh sách vai trò được phép (ví dụ: 'OWNER')
  */
 export function authorize(...allowedRoles) {
   return (req, _res, next) => {

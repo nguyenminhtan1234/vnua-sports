@@ -1,6 +1,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import { createApp } from '../src/app.js';
 import { createAuthService } from '../src/services/auth.service.js';
 
@@ -54,7 +55,6 @@ describe('Auth & RBAC API', () => {
   let baseUrl;
 
   before(async () => {
-    const staffHash = await bcrypt.hash('Staff@123', 10);
     const ownerHash = await bcrypt.hash('Admin@123', 10);
 
     const db = createInMemoryDb([
@@ -68,11 +68,10 @@ describe('Auth & RBAC API', () => {
       },
       {
         id: 2,
-        name: 'Nhân viên Quầy',
-        email: 'staff@vnuasports.vn',
-        phone: '0901000002',
-        password_hash: staffHash,
-        role: 'STAFF',
+        name: 'Unsupported role',
+        email: 'unsupported@example.test',
+        password_hash: ownerHash,
+        role: 'RETIRED',
       },
     ]);
 
@@ -150,7 +149,7 @@ describe('Auth & RBAC API', () => {
     assert.ok(okBody.data.accessToken);
   });
 
-  it('enforces RBAC: CUSTOMER cannot access staff or owner routes', async () => {
+  it('enforces RBAC: CUSTOMER cannot access the owner route', async () => {
     const loginCustomer = await fetch(`${baseUrl}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -158,46 +157,47 @@ describe('Auth & RBAC API', () => {
     });
     const { data: customerData } = await loginCustomer.json();
 
-    const staffRes = await fetch(`${baseUrl}/staff/access-check`, {
-      headers: { Authorization: `Bearer ${customerData.accessToken}` },
-    });
-    assert.equal(staffRes.status, 403);
-
     const ownerRes = await fetch(`${baseUrl}/owner/access-check`, {
       headers: { Authorization: `Bearer ${customerData.accessToken}` },
     });
     assert.equal(ownerRes.status, 403);
   });
 
-  it('enforces RBAC: STAFF can access staff route but not owner route; OWNER can access both', async () => {
-    const loginStaff = await fetch(`${baseUrl}/auth/login`, {
+  it('rejects accounts with an unsupported role even with the correct password', async () => {
+    const res = await fetch(`${baseUrl}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'staff@vnuasports.vn', password: 'Staff@123' }),
+      body: JSON.stringify({ email: 'unsupported@example.test', password: 'Admin@123' }),
     });
-    const { data: staffData } = await loginStaff.json();
+    assert.equal(res.status, 401);
+    assert.equal((await res.json()).data?.accessToken, undefined);
+  });
 
-    const staffOk = await fetch(`${baseUrl}/staff/access-check`, {
-      headers: { Authorization: `Bearer ${staffData.accessToken}` },
+  it('rejects old tokens with a missing or unsupported role before authorizing requests', async () => {
+    for (const role of [undefined, 'RETIRED']) {
+      const token = jwt.sign({ sub: 1, role }, process.env.JWT_SECRET);
+      const res = await fetch(`${baseUrl}/auth/me`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.equal(res.status, 401);
+    }
+  });
+
+  it('rejects a profile whose stored role is no longer supported', async () => {
+    const token = jwt.sign({ sub: 2, role: 'CUSTOMER' }, process.env.JWT_SECRET);
+    const res = await fetch(`${baseUrl}/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
     });
-    assert.equal(staffOk.status, 200);
+    assert.equal(res.status, 401);
+  });
 
-    const staffForbidden = await fetch(`${baseUrl}/owner/access-check`, {
-      headers: { Authorization: `Bearer ${staffData.accessToken}` },
-    });
-    assert.equal(staffForbidden.status, 403);
-
+  it('allows OWNER to access the management route', async () => {
     const loginOwner = await fetch(`${baseUrl}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: 'owner@vnuasports.vn', password: 'Admin@123' }),
     });
     const { data: ownerData } = await loginOwner.json();
-
-    const ownerStaffOk = await fetch(`${baseUrl}/staff/access-check`, {
-      headers: { Authorization: `Bearer ${ownerData.accessToken}` },
-    });
-    assert.equal(ownerStaffOk.status, 200);
 
     const ownerOk = await fetch(`${baseUrl}/owner/access-check`, {
       headers: { Authorization: `Bearer ${ownerData.accessToken}` },

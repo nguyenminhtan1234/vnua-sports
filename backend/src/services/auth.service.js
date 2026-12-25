@@ -2,10 +2,15 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { query as defaultQuery } from '../config/db.js';
 import { AppError } from '../utils/apiResponse.js';
+import { isSupportedRole } from '../utils/roles.js';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function sanitizeUser(row) {
+  if (!isSupportedRole(row.role)) {
+    throw new AppError(401, 'Vai trò tài khoản không được hỗ trợ');
+  }
+
   return {
     id: row.id,
     name: row.name,
