@@ -1,16 +1,16 @@
+import { pages, safe } from './modules/common.js';
+import {
+    fields, live, openHour, closeHour, hourStep, durations, duration, today, dateKey, readDate,
+    dayLabel, showTime, setupDuration, makeQuery, money, startPage
+} from './modules/data.js';
+import { rateIndex } from './modules/billing.js';
+
 const dateInput = document.querySelector('#date');
 const timeInput = document.querySelector('select[name="hour"]');
 const filters = document.querySelectorAll('.filters button');
 const cards = document.querySelector('#cards');
 const favorites = new Set();
-let size = 0;
-
-// Dùng chung biểu tượng vị trí cho địa chỉ và khoảng cách.
-const pin = `
-    <svg viewBox="0 0 24 24">
-        <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/>
-        <circle cx="12" cy="10" r="3"/>
-    </svg>`;
+let playerFilter = 0;
 
 function setupSearch()
 {
@@ -29,31 +29,22 @@ function setupSearch()
     setupDuration(showFields);
 }
 
-// Nếu giờ đã chọn bị bận, mở lịch để người dùng chọn lại.
+// Giờ tìm kiếm là gợi ý. Người dùng xác nhận khung giờ trên lịch trước khi xem chi tiết.
 function makeCard(field, date, hour)
 {
-    const hours = getHours(field.id, date, duration);
-    const target = hours.includes(hour) ? 'field-detail' : 'schedule';
-    const url = pages + target + '.html' + makeQuery(field.id, date, hour, duration);
+    const url = pages + 'schedule.html' + makeQuery(field.id, date, hour, duration);
 
     return `
         <article class="card">
             <a href="${url}">
                 <div class="photo">
-                    <span class="count">Còn ${hours.length} khung giờ</span>
-                    <span class="distance">${pin} ${field.distance} m</span>
+                    <span class="count">${field.maintenance ? 'Bảo trì' : 'Xem lịch sân'}</span>
                 </div>
                 <div class="info">
-                    <div class="row">
-                            <h3>${safe(field.name)}</h3>
-                        <span class="rating">
-                            <i>★</i> ${field.rating} <small>(${field.reviews})</small>
-                        </span>
-                    </div>
-                    <p>${pin} ${safe(field.address)}</p>
+                    <h3>${safe(field.name)}</h3>
                     <div class="row price">
                         <b>Sân ${field.players} người</b>
-                        <span><strong>${money(field.rates[rateIndex(date, hour)])}</strong>/giờ</span>
+                        <span>Tạm tính <strong>${money(field.rates[rateIndex(date, hour)])}</strong>/giờ</span>
                     </div>
                 </div>
             </a>
@@ -85,12 +76,12 @@ function showFields()
     let html = '';
     for (const field of fields)
     {
-        if (size === 0 || field.players === size)
+        if (playerFilter === 0 || field.players === playerFilter)
         {
             html += makeCard(field, date, hour);
         }
     }
-    cards.innerHTML = html;
+    cards.innerHTML = html || '<p>Chưa có sân phù hợp với bộ lọc này.</p>';
 }
 
 // Giữ sân yêu thích khi người dùng đổi bộ lọc trên trang.
@@ -117,7 +108,7 @@ function toggleFavorite(event)
 function filterFields(event)
 {
     const selected = event.currentTarget;
-    size = Number(selected.dataset.size);
+    playerFilter = Number(selected.dataset.size);
 
     for (const button of filters)
     {
@@ -126,11 +117,15 @@ function filterFields(event)
     showFields();
 }
 
-for (const button of filters)
+startPage(function setupHome()
 {
-    button.onclick = filterFields;
-}
-
-cards.onclick = toggleFavorite;
-setupSearch();
-showFields();
+    if (live.fields)
+    {
+        document.querySelector('#fields .intro p').textContent =
+            'Chọn sân theo số người và xem giá áp dụng tại giờ bắt đầu.';
+    }
+    for (const button of filters) button.onclick = filterFields;
+    cards.onclick = toggleFavorite;
+    setupSearch();
+    showFields();
+});

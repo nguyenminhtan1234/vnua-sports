@@ -282,7 +282,6 @@ h2
 }
 
 .count,
-.distance,
 .heart
 {
     position: absolute;
@@ -294,15 +293,10 @@ h2
     font-size: 12px;
 }
 
-.count,
-.distance
+.count
 {
     left: 12px;
     padding: 6px 12px;
-}
-
-.count
-{
     top: 12px;
     background: #fffffff2;
     color: var(--green);
@@ -324,20 +318,6 @@ h2
     fill: currentColor;
 }
 
-.distance
-{
-    bottom: 12px;
-    background: #173725eb;
-    color: white;
-}
-
-.distance svg,
-.info svg
-{
-    width: 14px;
-    height: 14px;
-}
-
 .info
 {
     padding: 18px 12px 12px;
@@ -357,35 +337,12 @@ h3
     font-size: 18px;
 }
 
-.rating
-{
-    font-size: 14px;
-    font-weight: 650;
-}
-
-.rating i
-{
-    color: #ffab29;
-    font-style: normal;
-    font-size: 17px;
-}
-
-.info p,
 .price,
-.rating small,
 .steps p
 {
     color: #637668;
     font-size: 14px;
     font-weight: 400;
-}
-
-.info p
-{
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 6px;
 }
 
 .price

@@ -6,13 +6,10 @@
     <title>Lịch sân | VNUA Sports</title>
     <link rel="stylesheet" href="../css/common.css">
     <link rel="stylesheet" href="../css/schedule.css">
-    <script defer src="../js/common.js"></script>
-    <script defer src="../js/data.js"></script>
-    <script defer src="../js/schedule.js"></script>
+    <script type="module" src="../js/schedule.js"></script>
 </head>
 
 <body data-page="schedule">
-    <!-- Đầu và chân trang được tạo trong common.js -->
     <header></header>
 
     <main>
@@ -20,22 +17,26 @@
             <section class="banner">
                 <b>VNUA SPORTS</b>
                 <h1>Lịch sân bóng</h1>
-                <p>Chọn ngày, chọn sân và đánh dấu thời gian bạn muốn chơi.</p>
+                <p id="calendarSource" role="status">Đang tải lịch sân…</p>
             </section>
 
             <section class="calendar">
                 <!-- Dùng lịch có sẵn của trình duyệt như ở trang chủ -->
                 <div class="bar">
                     <label for="date">Ngày chơi</label>
-                    <input type="date" id="date">
-                    <button id="openPrices" class="link">Xem sân &amp; bảng giá</button>
+                    <button class="moveDay" id="prevDay" aria-label="Ngày trước">‹</button>
+                    <input type="date" id="date" aria-label="Ngày chơi">
+                    <button class="moveDay" id="nextDay" aria-label="Ngày tiếp theo">›</button>
+                    <button class="link" id="refreshGrid">Làm mới</button>
+                    <button id="openPrices" class="link">Bảng giá tham khảo</button>
                 </div>
                 <div class="legend">
-                    <span class="state0">Còn trống</span>
+                    <span class="state0">Trống</span>
                     <span class="picked">Đang chọn</span>
                     <span class="state1">Đã đặt</span>
                     <span class="state2">Bảo trì</span>
                     <span class="state3">Đang sử dụng</span>
+                    <span class="state5">Tạm giữ</span>
                     <span class="state4">Đã qua</span>
                 </div>
                 <p class="hint">Mỗi ô là 30 phút. Chọn ô đầu và ô cuối trên cùng một sân, tối thiểu 60 phút.</p>
@@ -64,7 +65,7 @@
                         <p id="time"></p>
                     </div>
                     <div>
-                        <p>Tổng tiền</p>
+                        <p>Tiền sân dự kiến</p>
                         <strong id="total"></strong>
                     </div>
                 </div>
@@ -74,7 +75,7 @@
 
             <dialog id="prices" aria-labelledby="priceTitle">
                 <div class="bar">
-                    <h2 id="priceTitle">Sân và bảng giá</h2>
+                    <h2 id="priceTitle">Bảng giá tham khảo</h2>
                     <form method="dialog">
                         <button aria-label="Đóng bảng giá">×</button>
                     </form>

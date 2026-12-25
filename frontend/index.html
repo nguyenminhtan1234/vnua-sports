@@ -6,13 +6,10 @@
     <title>Trang chủ | VNUA Sports</title>
     <link rel="stylesheet" href="css/common.css">
     <link rel="stylesheet" href="css/home.css">
-    <script defer src="js/common.js"></script>
-    <script defer src="js/data.js"></script>
-    <script defer src="js/home.js"></script>
+    <script type="module" src="js/home.js"></script>
 </head>
 
 <body data-page="home">
-    <!-- Đầu và chân trang được tạo trong common.js -->
     <header></header>
 
     <main>
@@ -70,12 +67,12 @@
             </div>
         </section>
 
-        <!-- Danh sách thẻ sân được tạo từ dữ liệu mẫu -->
+        <!-- Danh sách sân được xuất từ SQL Server. -->
         <section class="wrap" id="fields">
             <div class="intro">
                 <div>
                     <h2>Đặt sân ngay</h2>
-                    <p>Khám phá các sân bóng trong khuôn viên Học viện và chọn loại sân phù hợp.</p>
+                    <p>Danh sách sân theo bản xuất gần nhất. Giá thuê chỉ để tham khảo.</p>
                 </div>
                 <div class="filters">
                     <button data-size="0" aria-pressed="true">Tất cả sân</button>
@@ -102,7 +99,7 @@
                 <article>
                     <b>02</b>
                     <h3>Đặt lịch</h3>
-                    <p>Xác nhận sân và thanh toán an toàn.</p>
+                    <p>Gửi yêu cầu đặt sân và nhận mã đơn.</p>
                 </article>
                 <article>
                     <b>03</b>

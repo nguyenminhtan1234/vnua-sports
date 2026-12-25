@@ -6,7 +6,7 @@
 /* Ảnh banner */
 .banner
 {
-    background: #173725 url("../assets/Container.png") center / cover no-repeat;
+    background: var(--ink) url("../assets/Container.png") center / cover no-repeat;
     padding: 24px 32px;
     color: white;
     border-radius: 28px;
@@ -104,7 +104,7 @@
 /* Cùng một bộ màu cho ô lịch và chú thích */
 .state0
 {
-    --bg: white;
+    --bg: #eef9ec;
 }
 
 .picked
@@ -316,7 +316,7 @@ thead small
 {
     margin-top: 16px;
     padding: 16px 24px;
-    border-radius: 20px;
+    border-radius: var(--panel-radius);
     background: var(--ink);
     color: white;
     scroll-margin-bottom: 12px;
@@ -362,7 +362,7 @@ thead small
 {
     padding: 0;
     border: none;
-    border-radius: 20px;
+    border-radius: var(--panel-radius);
     width: min(680px, 94%);
     color: var(--ink);
 }
@@ -478,5 +478,74 @@ thead small
     {
         flex: 1;
         min-height: 44px;
+    }
+}
+
+.state5
+{
+    --bg: #ffdc85;
+}
+
+.state6
+{
+    --bg: #d5d7d6;
+}
+
+.moveDay
+{
+    background: var(--pale);
+    color: var(--green);
+    font-size: 22px;
+    border-radius: 50%;
+    width: 36px;
+    height: 36px;
+}
+
+#grid[inert]
+{
+    opacity: .6;
+}
+
+#grid .state1::after
+{
+    content: '×';
+}
+
+#grid .state3::after
+{
+    content: '●';
+}
+
+#grid .state2::after
+{
+    content: '–';
+}
+
+#grid .state5::after
+{
+    content: '◷';
+}
+
+#grid .state6::after
+{
+    content: '?';
+}
+
+@media (max-width: 480px)
+{
+    .bar
+    {
+        gap: 8px;
+    }
+
+    .bar label
+    {
+        width: 100%;
+    }
+
+    #date
+    {
+        flex: 1;
+        min-width: 125px;
     }
 }
