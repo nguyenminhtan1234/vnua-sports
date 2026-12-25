@@ -1,4 +1,4 @@
-import { page, api, safe, isStaff } from './common.js';
+import { page, api, safe, isManager } from './common.js';
 import {
     orderTime, orderStatus, startTime, isExpired, bookings, services, dateKey, money,
     normalizeOrder, live, saveBookings, startPage
@@ -123,7 +123,7 @@ function showCommands(order, commands)
     {
         command('Hủy lịch', 'cancel', {}, 'POST');
     }
-    if (!isStaff || page !== 'admin') return;
+    if (!isManager || page !== 'admin') return;
 
     if (order.status === 'PENDING_CONFIRMATION' && end > now)
     {
@@ -195,7 +195,7 @@ async function changeOrder(order, commands, action, label, body, method = 'PATCH
         }
         else
         {
-            if (!isStaff || !localDesk()) throw new Error('Chỉ nhân viên được ghi sổ tại quầy.');
+            if (!isManager || !localDesk()) throw new Error('Chỉ quản lý được ghi sổ tại quầy.');
             updated = recordAtDesk(order, action, body);
             saveBookings(bookings.map(item => item === order ? updated : item));
         }

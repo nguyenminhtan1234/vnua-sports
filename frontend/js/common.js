@@ -3,8 +3,16 @@ export const page = document.body.dataset.page;
 export const root = page === 'home' ? '' : '../';
 export const pages = root + 'pages/';
 export let currentUser = null;
-export let role = null;
-export let isStaff = false;
+export let isManager = false;
+
+// Dùng mã vai trò từ API, chỉ cho phép hai vai trò của giao diện.
+export function getRole(user)
+{
+    const role = user?.role?.toUpperCase();
+    if (role === 'OWNER') return 'manager';
+    if (role === 'CUSTOMER') return 'customer';
+    return null;
+}
 
 // Bỏ trạng thái bản demo cũ. Không dùng vai trò hoặc đơn do trình duyệt tự tạo.
 for (const key of ['vnuaRole', 'vnuaUser', 'vnuaFields', 'vnuaServices', 'vnuaBookings', 'vnuaContact'])
@@ -130,7 +138,7 @@ function showLayout()
             <span>VNUA <b>SPORTS</b></span>
         </a>`;
 
-    const accountLink = isStaff
+    const accountLink = isManager
         ? `<a data-link="admin" href="${pages}admin.html">Quản lý sân</a>`
         : `<a data-link="my-bookings" href="${pages}my-bookings.html">Lịch đặt của tôi</a>`;
 
@@ -165,7 +173,7 @@ function showLayout()
                     và cộng đồng Học viện Nông nghiệp Việt Nam.
                 </p>
             </div>
-            <a href="${pages}auth.html#login">Giao diện nhân viên và chủ sân</a>
+            <a href="${pages}auth.html#login">Giao diện quản lý</a>
             <small>© VNUA Sports. Học viện Nông nghiệp Việt Nam.</small>
         </div>`;
 
@@ -223,9 +231,17 @@ async function restoreSession()
     {
         try
         {
-            currentUser = await api('/auth/me');
-            role = currentUser.role.toLowerCase();
-            isStaff = role === 'staff' || role === 'owner';
+            const user = await api('/auth/me');
+            const role = getRole(user);
+            if (role)
+            {
+                currentUser = user;
+                isManager = role === 'manager';
+            }
+            else
+            {
+                clearSession();
+            }
         }
         catch (error)
         {
@@ -243,7 +259,7 @@ async function restoreSession()
         location.replace(loginUrl());
         return false;
     }
-    if (page === 'admin' && !isStaff)
+    if (page === 'admin' && !isManager)
     {
         location.replace('my-bookings.html');
         return false;

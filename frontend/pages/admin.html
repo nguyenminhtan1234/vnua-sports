@@ -11,23 +11,22 @@
 
 <body data-page="admin">
     <header></header>
-    <main class="wrap workspace">
+    <main class="wrap workspace" hidden>
         <div class="heading">
             <div>
-                <p class="eyebrow"><span id="roleName"></span> · Điều hành</p>
+                <p class="eyebrow">Quản lý · Điều hành</p>
                 <h1>Quản lý sân</h1>
             </div>
             <a href="schedule.html" class="button">+ Đặt tại quầy</a>
         </div>
 
-        <!-- Chỉ chủ sân được sửa giá thuê sân và xem thống kê. -->
         <div class="tabs">
             <a href="#orders">Lịch đặt</a>
             <a href="#fields">Sân bóng</a>
             <a href="#rates">Giá &amp; dịch vụ</a>
-            <a href="#reports" data-owner>Thống kê</a>
+            <a href="#reports">Thống kê</a>
         </div>
-        <!-- Dùng chung cách hiển thị đơn cho khách hàng và nhân viên -->
+        <!-- Dùng chung cách hiển thị đơn cho khách hàng và quản lý -->
         <section id="orders" class="panel">
             <h2>Tình trạng sân</h2>
             <div id="fieldStatus"></div>
@@ -49,14 +48,13 @@
         <section id="fields" class="panel" hidden>
             <div class="toolbar">
                 <h2>Quản lý sân bóng</h2>
-                <button id="newField" data-owner class="outline">+ Thêm sân</button>
             </div>
             <p id="fieldScope" class="note" role="status"></p>
             <div id="fieldList"></div>
         </section>
 
         <section id="rates" hidden>
-            <div class="panel" data-owner>
+            <div class="panel">
                 <div class="toolbar">
                     <h2>Bảng giá theo giờ</h2>
                     <select id="rateField" aria-label="Chọn sân sửa giá"></select>
@@ -130,7 +128,7 @@
 
         <dialog id="fieldEditor" aria-labelledby="fieldTitle">
             <form id="fieldForm" class="stack">
-                <h2 id="fieldTitle">Thông tin sân</h2>
+                <h2 id="fieldTitle">Sửa thông tin sân</h2>
                 <label>Tên sân<input name="title" required maxlength="100" pattern=".*\S.*"></label>
                 <label>Loại sân<select name="players">
                     <option value="5">5 người</option><option value="7">7 người</option><option value="11">11 người</option>

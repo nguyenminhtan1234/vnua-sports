@@ -25,9 +25,9 @@ Giá thuê được tính từng 30 phút và gộp các ô liền nhau có cùn
 
 Giao diện dùng đường dẫn trong `docs/openapi.yaml` và xác thực bằng `/api/auth/me`. Chỉ khi API đọc trả 404 mới dùng nguồn dữ liệu giới hạn tương ứng. Các lỗi máy chủ hoặc lỗi quyền không được xem là lưu thành công.
 
-| Chức năng | Khi có API | Với backend ở commit 1bc3d3b |
+| Chức năng | Khi có API | Với backend ở commit 093308e |
 |---|---|---|
-| Sân | GET /fields, POST /fields, PATCH /fields/{id} | Đọc data/fields.json. Chưa thêm, sửa sân lên máy chủ |
+| Sân | GET /fields, PATCH /fields/{id} | Đọc data/fields.json. Chỉ sửa sân có sẵn khi máy chủ hỗ trợ API quản lý sân. |
 | Lịch | GET /fields/schedule?date=YYYY-MM-DD, làm mới sau 30 giây | Hiển thị các phiếu trong phiên. Không dùng /schedule vì có sân và bước giờ khác |
 | Báo giá | POST /bookings/quote | Lịch, chi tiết, liên hệ và xác nhận dùng `data.bill`. Giá tạm tính hiển thị trước khi nhận phản hồi hoặc khi API không khả dụng. |
 | Đặt sân | POST /bookings gửi thông tin liên hệ, sân, giờ, phút, dịch vụ có mã và phương thức | Đơn và ô giờ lưu trong SQL Server. Máy chủ tính lại giá và lưu bản chụp hóa đơn trong bộ nhớ của tiến trình. |
@@ -36,17 +36,16 @@ Giao diện dùng đường dẫn trong `docs/openapi.yaml` và xác thực bằ
 | Bảo trì | PATCH /fields/{id}/maintenance | Chỉ đánh dấu trong tab. Không mở sân đã bảo trì trong bản xuất |
 | Đơn | Khách dùng GET /bookings/my, quản lý dùng GET /bookings | Chỉ thấy các phiếu nhận từ server trong phiên. Hủy đơn chỉ mở khi có API danh sách và cần máy chủ xác nhận |
 | Sổ quầy | Các API xác nhận, cọc, nhận sân, dịch vụ, trả sân, thu tiền theo mã đơn | Ghi nhận trên phiếu trong tab quản lý. Không có thu tiền trực tuyến hoặc cập nhật trạng thái trong SQL Server |
-| Thống kê | GET /reports/overview?period=day hoặc month và date | Chủ sân xem thống kê phiếu trong tab. Không phải báo cáo toàn bộ hệ thống |
+| Thống kê | GET /owner/stats?from=YYYY-MM-DD&to=YYYY-MM-DD và fieldId tùy chọn | Quản lý xem lượt đặt, doanh thu ước tính và tỷ lệ lấp đầy theo sân. |
 
 Đăng xuất hoặc đóng tab sẽ mất phần cục bộ, kể cả ghi nhận tại quầy. Đơn đã gửi thành công tới backend vẫn nằm trong database. Lưu mã đơn trước khi đăng xuất. Giá và tiền đặt cọc cuối cùng cần được xác nhận với quầy khi API chưa trả hóa đơn.
 
 ## Kiểm tra theo vai trò
 
 1. **Khách hàng** — Chọn sân, ngày, khung giờ liên tục từ 60 phút. So sánh chi phí ngày thường và cuối tuần, chọn dịch vụ, kiểm tra cọc 30%. Khi đặt trùng, server trả 409 và giao diện quay về lịch. Việc gửi đơn thành công tạo dữ liệu thật.
-2. **Nhân viên** — Mở Quản lý sân → Đặt tại quầy, chọn một lịch còn thời gian chơi trong ngày. Với đơn cọc tại sân, mở chi tiết, xác nhận lịch và ghi nhận cọc. Nhận sân, bổ sung dịch vụ, trả sân rồi thu phần còn lại. Kiểm tra cọc gốc giữ nguyên. Nhân viên không có tab thống kê và không sửa được bảng giá.
-3. **Chủ sân** — Thực hiện luồng tại quầy bằng tài khoản chủ sân. Trong cùng tab, mở Thống kê và đổi ngày, tháng, chỉ số so sánh từng sân. Không có phiếu thì biểu đồ sẽ trống, không tạo số liệu mẫu.
+2. **Quản lý** — Mở Quản lý sân → Đặt tại quầy. Kiểm tra xác nhận lịch, thu cọc, nhận sân, dịch vụ phát sinh, trả sân và thu phần còn lại. Kiểm tra bảo trì, bảng giá và dịch vụ. Trong Thống kê, thử bộ lọc theo sân, khoảng ngày và các mốc 1, 7, 30 ngày.
 
-Số lượt và giá trị đơn dựa vào ngày chơi, loại đơn hủy, giữ tạm và hết hạn. Sổ quầy ghi tiền theo ngày thu. Khi chỉ có API danh sách mà thiếu báo cáo, FE tổng hợp paid theo ngày chơi và ghi rõ giới hạn này. Công suất đếm mỗi ô 30 phút đúng một lần. Khi thiếu lịch bảo trì theo thời gian, giao diện ước tính theo trạng thái sân hiện tại. Để có số liệu chính thức, báo cáo cần trả bookedMinutes và availableMinutes. Thống kê bằng giờ địa phương, dùng múi giờ Việt Nam trên máy vận hành.
+Giao diện chỉ chấp nhận hai vai trò do API trả về. `CUSTOMER` là Khách hàng và `OWNER` là Quản lý. Trang quản lý yêu cầu tài khoản Quản lý, kể cả khi mở trực tiếp bằng đường dẫn. Máy chủ vẫn kiểm tra quyền cho từng API.
 
 ## Cập nhật danh sách sân
 

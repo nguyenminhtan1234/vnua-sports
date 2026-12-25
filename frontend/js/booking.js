@@ -1,4 +1,4 @@
-import { api, currentUser, isStaff, page, readSession, saveSession, safe } from './common.js';
+import { api, currentUser, isManager, page, readSession, saveSession, safe } from './common.js';
 import {
     fields, bookings, live, setupDuration, startPage, duration, playDate, pad, dateKey, makeQuery,
     money, canBook, timeRange, formatDate, loadCalendar, setCalendar, saveBookings, orderStatus,
@@ -95,7 +95,7 @@ function setupBooking()
     const extras = document.querySelector('#extras');
     for (const id of ['name', 'phone', 'email'])
     {
-        document.getElementById(id).value = contact[id] ?? (isStaff ? '' : currentUser[id] || '');
+        document.getElementById(id).value = contact[id] ?? (isManager ? '' : currentUser[id] || '');
     }
     if (live.services)
     {
@@ -251,8 +251,8 @@ function showReceipt(order)
         setText('aside .muted', 'Số tiền theo phản hồi của máy chủ.');
     }
     const link = document.querySelector('#orders');
-    link.href = isStaff ? 'admin.html#orders' : 'my-bookings.html';
-    link.textContent = isStaff ? 'Quản lý lịch đặt' : 'Lịch đặt của tôi';
+    link.href = isManager ? 'admin.html#orders' : 'my-bookings.html';
+    link.textContent = isManager ? 'Quản lý lịch đặt' : 'Lịch đặt của tôi';
     showSummary(order);
 }
 
@@ -276,7 +276,7 @@ startPage(function setupPage()
     {
         const order = bookings.find(item => item.code === params.get('code'));
         if (order?.code) showReceipt(order);
-        else location.replace(isStaff ? 'admin.html' : 'my-bookings.html');
+        else location.replace(isManager ? 'admin.html' : 'my-bookings.html');
         return;
     }
 

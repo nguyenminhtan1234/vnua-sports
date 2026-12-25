@@ -1,4 +1,4 @@
-import { api, safe } from './common.js';
+import { api, getRole, isManager, safe } from './common.js';
 import {
     bookings, fields, live, money, dateKey, orderTime, orderStatus
 } from './data.js';
@@ -67,7 +67,7 @@ function clearReportViews() {
     }
 }
 
-function renderMetrics(summary, isOwner) {
+function renderMetrics(summary) {
     if (!metricsEl) return;
     const cards = [
         ['Tổng lượt đặt', summary.totalBookings],
@@ -75,7 +75,7 @@ function renderMetrics(summary, isOwner) {
         ['Đang tạm khóa', summary.tempLockedBookings],
         ['Đã hủy / Hết hạn', summary.cancelledBookings],
     ];
-    if (isOwner && summary.totalRevenue !== undefined) {
+    if (summary.totalRevenue !== undefined) {
         cards.unshift(['Doanh thu ước tính', money(summary.totalRevenue)]);
     }
 
@@ -100,19 +100,13 @@ function renderRing(summary) {
 
 function renderBreakdown(report) {
     if (!breakdownEl || !report) return;
-    const { byField, range, isOwner } = report;
+    const { byField, range } = report;
     if (!byField.length) {
         breakdownEl.innerHTML = '<p>Chưa có dữ liệu sân trong khoảng thời gian đã chọn.</p>';
         return;
     }
 
-    if (measureSelect) {
-        const paidOpt = measureSelect.querySelector('option[value="paid"]');
-        if (paidOpt) paidOpt.disabled = !isOwner;
-        if (!isOwner && measureSelect.value === 'paid') measureSelect.value = 'usage';
-    }
-
-    const byAmount = isOwner && (!measureSelect || measureSelect.value === 'paid');
+    const byAmount = !measureSelect || measureSelect.value === 'paid';
     const maxRevenue = Math.max(1, ...byField.map((f) => Number(f.revenue || 0)));
     const perFieldCapacity = Math.max(0, Number(range.days || 1) * SLOTS_PER_DAY);
 
@@ -158,7 +152,7 @@ function renderRecent(range, fieldId) {
 }
 
 export async function showReport() {
-    if (!fromInput || !toInput) return;
+    if (!isManager || !fromInput || !toInput) return;
     const version = ++reportVersion;
     const from = fromInput.value;
     const to = toInput.value;
@@ -186,19 +180,23 @@ export async function showReport() {
         const data = await api(`/owner/stats?${params.toString()}`);
         if (version !== reportVersion) return;
 
-        const { summary, byField, role: apiRole, range } = data;
-        const isOwner = apiRole === 'OWNER';
+        if (getRole(data) !== 'manager') {
+            clearReportViews();
+            if (sourceEl) sourceEl.textContent = 'Bạn không có quyền xem thống kê.';
+            return;
+        }
+        const { summary, byField, range } = data;
 
         if (!fieldId) populateFieldOptions(byField);
 
-        lastReport = { byField, range, isOwner };
+        lastReport = { byField, range };
         if (sourceEl) {
             sourceEl.textContent = summary.totalBookings === 0
                 ? `Không có lượt đặt nào từ ${range.from} đến ${range.to}.`
-                : `Dữ liệu thực tế từ ${range.from} đến ${range.to} (${apiRole}). Doanh thu ước tính theo bảng giá máy chủ.`;
+                : `Dữ liệu thực tế từ ${range.from} đến ${range.to}. Doanh thu ước tính theo bảng giá máy chủ.`;
         }
 
-        renderMetrics(summary, isOwner);
+        renderMetrics(summary);
         renderRing(summary);
         renderBreakdown(lastReport);
         renderRecent(range, fieldId);
@@ -219,7 +217,7 @@ export async function showReport() {
 }
 
 export function setupReports() {
-    if (!fromInput || !toInput) return;
+    if (!isManager || !fromInput || !toInput) return;
     setQuickRange(7);
     populateFieldOptions();
 

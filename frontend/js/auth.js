@@ -1,4 +1,4 @@
-import { api, clearSession } from './common.js';
+import { api, clearSession, getRole } from './common.js';
 
 const account = document.querySelector('#account');
 const nameInput = account.querySelector('#name');
@@ -34,7 +34,7 @@ function showAccount()
     message.hidden = true;
 }
 
-function redirectAfterLogin(user)
+function redirectAfterLogin(role)
 {
     const next = query.get('next');
     if (['booking', 'payment', 'my-bookings'].includes(next))
@@ -44,7 +44,7 @@ function redirectAfterLogin(user)
         location.replace(destination.href);
         return;
     }
-    location.replace(user.role === 'CUSTOMER' ? 'my-bookings.html' : 'admin.html');
+    location.replace(role === 'manager' ? 'admin.html' : 'my-bookings.html');
 }
 
 async function submitAccount(event)
@@ -64,14 +64,24 @@ async function submitAccount(event)
     {
         const { accessToken, user } = await api(endpoint, payload);
         if (!accessToken || !user?.role) throw new Error();
+        const role = getRole(user);
+        if (!role)
+        {
+            message.textContent = 'Tài khoản này không được hỗ trợ. Vui lòng đăng nhập bằng tài khoản khách hàng hoặc quản lý.';
+            password.value = '';
+            return;
+        }
         clearSession();
         sessionStorage.setItem('vnuaToken', accessToken);
-        redirectAfterLogin(user);
+        redirectAfterLogin(role);
     }
     catch (error)
     {
         message.textContent = error.status ? error.message : 'Không thể kết nối máy chủ. Vui lòng thử lại.';
         password.value = '';
+    }
+    finally
+    {
         for (const button of buttons) button.disabled = false;
     }
 }

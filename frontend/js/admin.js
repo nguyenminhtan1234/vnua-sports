@@ -1,13 +1,11 @@
-import { role, api, readSession, saveSession, safe } from './common.js';
+import { isManager, api, readSession, saveSession, safe } from './common.js';
 import {
     bookings, fields, services, live, startPage, refreshFields, dateKey, isExpired, openHour, closeHour,
-    referenceRates, money, periods, dayTypes
+    money, periods, dayTypes
 } from './data.js';
 import { setupOrders, refreshOrders } from './orders.js';
 import { setupReports, showReport, populateFieldOptions } from './reports.js';
 
-// Nhân viên và chủ sân cùng quản lý dịch vụ. Chỉ chủ sân được sửa giá thuê sân.
-let owner;
 const rateField = document.querySelector('#rateField');
 const rateForm = document.querySelector('#rateForm');
 const editForm = document.querySelector('#editForm');
@@ -19,7 +17,7 @@ const tabs = Array.from(document.querySelectorAll('.tabs a'));
 function showTab()
 {
     const current = tabs.find(tab => tab.hash === location.hash);
-    const selected = current && !current.hidden ? current : tabs[0];
+    const selected = current || tabs[0];
     for (const tab of tabs)
     {
         document.querySelector(tab.hash).hidden = tab !== selected;
@@ -87,18 +85,17 @@ async function toggleMaintenance(field, button)
 
 function editField(field)
 {
-    if (!owner) return;
+    if (!isManager || !live.fields || field?.id == null) return;
     const dialog = document.querySelector('#fieldEditor');
     const form = document.querySelector('#fieldForm');
     const inputs = form.elements;
     const message = form.querySelector('[role="status"]');
-    document.querySelector('#fieldTitle').textContent = field ? 'Sửa thông tin sân' : 'Thêm sân bóng';
-    inputs.title.value = field?.name || '';
-    inputs.address.value = field?.address || '';
-    inputs.players.value = field?.players || 7;
+    inputs.title.value = field.name || '';
+    inputs.address.value = field.address || '';
+    inputs.players.value = field.players || 7;
     const submit = form.querySelector('.button');
-    submit.disabled = !live.fields;
-    message.textContent = live.fields ? '' : 'Chưa có API quản lý sân. Chỉ có thể xem thông tin từ bản xuất.';
+    submit.disabled = false;
+    message.textContent = '';
     form.onsubmit = async event => {
         event.preventDefault();
         if (!live.fields || submit.disabled) return;
@@ -107,19 +104,21 @@ function editField(field)
         {
             const payload = {
                 name: inputs.title.value.trim(), address: inputs.address.value.trim(),
-                players: Number(inputs.players.value), rates: field?.rates || [...referenceRates]
+                players: Number(inputs.players.value), rates: field.rates
             };
-            const result = await api(field ? '/fields/' + field.id : '/fields', payload, field ? 'PATCH' : 'POST');
+            const result = await api('/fields/' + field.id, payload, 'PATCH');
             await refreshFields();
             showFields();
             if (rateField)
             {
+                const selectedId = rateField.value;
                 rateField.innerHTML = '';
                 for (const item of fields) rateField.add(new Option(item.name, item.id));
+                rateField.value = selectedId;
             }
             populateFieldOptions();
             document.querySelector('#fieldScope').textContent =
-                result?.message || (field ? 'Cập nhật sân thành công.' : 'Thêm sân thành công.');
+                result?.message || 'Cập nhật sân thành công.';
             submit.disabled = false;
             dialog.close();
         }
@@ -150,7 +149,7 @@ function fieldRow(field)
     toggle.disabled = !live.fields && field.originalMaintenance;
     toggle.onclick = () => toggleMaintenance(field, toggle);
     row.append(toggle);
-    if (owner && live.fields)
+    if (live.fields)
     {
         const edit = document.createElement('button');
         edit.className = 'outline';
@@ -206,14 +205,12 @@ function setupCatalog()
     document.querySelector('#fieldScope').textContent = live.fields
         ? 'Thay đổi trạng thái sân được gửi đến máy chủ.'
         : 'Sân theo bản xuất. Bảo trì chỉ áp dụng trong tab này và không khóa lịch trên máy chủ.';
-    document.querySelector('#newField').disabled = !live.fields;
-    if (owner && !live.fields) document.querySelector('#fieldScope').textContent += ' Thêm và sửa sân cần API quản lý sân.';
     if (live.fields) document.querySelector('#rateScope').textContent = 'Đơn giá mỗi giờ theo ngày và khung giờ.';
     if (live.services) document.querySelector('#serviceTitle').textContent = 'Danh mục dịch vụ';
 
     showFields();
     showServices();
-    if (owner && fields.length)
+    if (fields.length)
     {
         for (const field of fields) rateField.add(new Option(field.name, field.id));
         showRates();
@@ -300,7 +297,7 @@ function showRates()
 async function saveRates(event)
 {
     event.preventDefault();
-    if (!owner || !fields.length) return;
+    if (!isManager || !fields.length) return;
     const field = fields.find(item => item.id === Number(rateField.value));
     const rates = Array.from(rateForm.querySelectorAll('input'), input => Number(input.value));
     const saved = document.querySelector('#saved');
@@ -327,28 +324,14 @@ async function saveRates(event)
 
 startPage(function setupAdmin()
 {
-    owner = role === 'owner';
     setupOrders(showFieldStatus);
-    document.querySelector('#roleName').textContent = owner ? 'Chủ sân' : 'Nhân viên';
-    for (const item of document.querySelectorAll('[data-owner]'))
-    {
-        item.hidden = !owner;
-    }
     document.querySelector('#addService').onclick = () => editService();
     document.querySelector('#dismiss').onclick = () => editor.close();
-    if (owner)
-    {
-        rateForm.hidden = !fields.length;
-        rateField.onchange = showRates;
-        rateForm.onsubmit = saveRates;
-        document.querySelector('#newField').onclick = () => editField();
-        document.querySelector('#closeField').onclick = () => document.querySelector('#fieldEditor').close();
-        setupReports();
-    }
-    else
-    {
-        document.querySelector('.tabs a[href="#rates"]').textContent = 'Dịch vụ';
-    }
+    rateForm.hidden = !fields.length;
+    rateField.onchange = showRates;
+    rateForm.onsubmit = saveRates;
+    document.querySelector('#closeField').onclick = () => document.querySelector('#fieldEditor').close();
+    setupReports();
     window.addEventListener('hashchange', showTab);
     setupCatalog();
     showTab();
@@ -356,5 +339,5 @@ startPage(function setupAdmin()
 {
     refreshOrders(order);
     showFieldStatus();
-    if (owner && location.hash === '#reports') showReport();
+    if (location.hash === '#reports') showReport();
 });
