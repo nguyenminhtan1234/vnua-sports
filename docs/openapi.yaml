@@ -606,6 +606,108 @@ paths:
         '409':
           $ref: '#/components/responses/ConflictError'
 
+  /bookings/quote:
+    post:
+      tags: [Bookings]
+      summary: Báo giá / xem trước hóa đơn đặt sân (Backend Single Source of Truth)
+      description: |
+        Tính tiền sân theo 6 khung giá (thường/giờ vàng, T2-T6/T7-CN) và dịch vụ đặt trước.
+        Backend tự tra đơn giá chuẩn từ cấu hình sân/dịch vụ, bỏ qua mọi giá do client gửi lên.
+      operationId: quoteBooking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fieldId, date]
+              properties:
+                fieldId:
+                  type: integer
+                  example: 1
+                date:
+                  type: string
+                  format: date
+                  example: '2026-12-22'
+                hour:
+                  type: number
+                  format: float
+                  example: 17.5
+                minutes:
+                  type: integer
+                  example: 90
+                timeSlotIds:
+                  type: array
+                  items:
+                    type: integer
+                extras:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/BookingServiceInput'
+      responses:
+        '200':
+          description: Báo giá chuẩn do Backend tính toán
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          fieldId:
+                            type: integer
+                          date:
+                            type: string
+                            format: date
+                          hour:
+                            type: number
+                          minutes:
+                            type: integer
+                          bill:
+                            $ref: '#/components/schemas/Bill'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /pricing/quote:
+    get:
+      tags: [Bookings]
+      summary: Báo giá nhanh qua query params
+      operationId: getPricingQuote
+      parameters:
+        - name: fieldId
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: hour
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: minutes
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Báo giá chuẩn
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
   /bookings/my:
     get:
       tags: [Bookings]
@@ -1413,6 +1515,29 @@ components:
         cost:
           type: integer
           example: 125000
+        type:
+          type: string
+          enum: [FIELD, SERVICE]
+          example: FIELD
+        rateIndex:
+          type: integer
+          minimum: 0
+          maximum: 5
+          example: 1
+        ratePerHour:
+          type: integer
+          example: 250000
+        tier:
+          type: string
+          enum: [NORMAL, GOLDEN]
+          example: GOLDEN
+        isGoldenHour:
+          type: boolean
+          example: true
+        dayGroup:
+          type: string
+          enum: [WEEKDAY, WEEKEND]
+          example: WEEKDAY
 
     Bill:
       type: object
@@ -1435,6 +1560,28 @@ components:
           type: integer
           description: Tiền cọc 30% tính trên hóa đơn đặt trước ban đầu
           example: 139500
+        remaining:
+          type: integer
+          description: Số tiền còn lại cần thanh toán sau cọc
+          example: 325500
+        appliedRates:
+          type: array
+          description: Danh sách khung giá đã áp dụng cho đơn
+          items:
+            type: object
+            properties:
+              rateIndex:
+                type: integer
+              dayGroup:
+                type: string
+              timeRange:
+                type: string
+              tier:
+                type: string
+              isGoldenHour:
+                type: boolean
+              ratePerHour:
+                type: integer
 
     PaymentMethod:
       type: string

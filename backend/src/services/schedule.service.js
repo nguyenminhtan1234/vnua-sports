@@ -1,4 +1,9 @@
 import { AppError } from '../utils/apiResponse.js';
+import {
+  DEFAULT_FIELD_RATES,
+  getRateMeta,
+  pricingService as defaultPricingService,
+} from './pricing.service.js';
 
 export const SLOT_STATUS = Object.freeze({
   AVAILABLE: 'AVAILABLE',
@@ -7,9 +12,9 @@ export const SLOT_STATUS = Object.freeze({
 });
 
 const DEFAULT_COURTS = [
-  { id: 1, name: 'Sân Cầu Lông 1', sportType: 'BADMINTON', pricePerHour: 80000 },
-  { id: 2, name: 'Sân Cầu Lông 2', sportType: 'BADMINTON', pricePerHour: 80000 },
-  { id: 3, name: 'Sân Bóng Đá Mini 1', sportType: 'FOOTBALL', pricePerHour: 300000 },
+  { id: 1, name: 'Sân Cầu Lông 1', sportType: 'BADMINTON', pricePerHour: 200000, rates: DEFAULT_FIELD_RATES[1] },
+  { id: 2, name: 'Sân Cầu Lông 2', sportType: 'BADMINTON', pricePerHour: 150000, rates: DEFAULT_FIELD_RATES[2] },
+  { id: 3, name: 'Sân Bóng Đá Mini 1', sportType: 'FOOTBALL', pricePerHour: 220000, rates: DEFAULT_FIELD_RATES[3] },
 ];
 
 const DEFAULT_TIME_SLOTS = Array.from({ length: 16 }, (_, idx) => {
@@ -20,6 +25,7 @@ const DEFAULT_TIME_SLOTS = Array.from({ length: 16 }, (_, idx) => {
   const endTime = `${pad(endHour)}:00`;
   return {
     id: `slot-${pad(startHour)}`,
+    startHour,
     startTime,
     endTime,
     label: `${startTime} - ${endTime}`,
@@ -41,6 +47,7 @@ export function createScheduleService({
   courts = DEFAULT_COURTS,
   timeSlots = DEFAULT_TIME_SLOTS,
   now = () => Date.now(),
+  pricingService = defaultPricingService,
 } = {}) {
   // Lưu trạng thái khóa tạm và đặt sân theo key `${date}:${courtId}:${slotId}`
   const slotStates = new Map();
@@ -106,9 +113,14 @@ export function createScheduleService({
       };
 
       const courtSchedules = filteredCourts.map((court) => {
+        const courtRates = court.rates || DEFAULT_FIELD_RATES[court.id];
         const slots = timeSlots.map((ts) => {
           const key = makeSlotKey(targetDate, court.id, ts.id);
           const state = resolveEffectiveState(key, currentMs);
+          const startHour = Number(ts.startHour ?? String(ts.startTime).split(':')[0]);
+          const rateMeta = courtRates
+            ? getRateMeta(targetDate, startHour, courtRates)
+            : pricingService.getSlotPrice(court.id, targetDate, startHour);
 
           summary.totalSlots += 1;
           if (state.status === SLOT_STATUS.AVAILABLE) summary.available += 1;
@@ -120,7 +132,11 @@ export function createScheduleService({
             startTime: ts.startTime,
             endTime: ts.endTime,
             label: ts.label,
-            price: court.pricePerHour,
+            price: rateMeta.ratePerHour,
+            rateIndex: rateMeta.rateIndex,
+            tier: rateMeta.tier,
+            isGoldenHour: rateMeta.isGoldenHour,
+            dayGroup: rateMeta.dayGroup,
             status: state.status,
             lockExpiresAt: state.lockExpiresAt,
             lockedBy: state.lockedBy,
@@ -133,6 +149,7 @@ export function createScheduleService({
           name: court.name,
           sportType: court.sportType,
           pricePerHour: court.pricePerHour,
+          rates: courtRates ? [...courtRates] : undefined,
           slots,
         };
       });

@@ -6,6 +6,8 @@ export function createBookingRouter(bookingService) {
   const router = Router();
   const controller = createBookingController(bookingService);
 
+  router.post('/quote', controller.quoteBooking);
+  router.get('/:code', authenticate, controller.getBookingByCode);
   router.post('/', authenticate, controller.createBooking);
 
   return router;

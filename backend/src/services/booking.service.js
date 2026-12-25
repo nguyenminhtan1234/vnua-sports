@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
 import { getPool, query as execQuery, sql } from '../config/db.js';
 import { AppError } from '../utils/apiResponse.js';
+import {
+  normalizeSlotWindow,
+  parsePlayDate,
+  pricingService as defaultPricingService,
+} from './pricing.service.js';
 
 const HOLD_MINUTES = 10;
 
@@ -8,59 +13,44 @@ function generateBookingCode() {
   return `VNUA-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 }
 
+function deepClone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
 function normalizeBookingInput(body = {}) {
   const fieldId = Number(body.fieldId);
-  const bookingDate = String(body.bookingDate || body.date || '').trim();
+  const bookingDate = parsePlayDate(body.bookingDate || body.date).date;
   const paymentMethod = String(body.paymentMethod || 'QR_TRANSFER').trim();
 
   if (!Number.isInteger(fieldId) || fieldId <= 0) {
     throw new AppError(400, 'fieldId không hợp lệ');
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(bookingDate)) {
-    throw new AppError(400, 'bookingDate phải có định dạng YYYY-MM-DD');
-  }
   if (!['QR_TRANSFER', 'AT_FIELD'].includes(paymentMethod)) {
     throw new AppError(400, 'paymentMethod không hợp lệ');
   }
 
-  let slotIndices = [];
-  let startHour = 6;
-  let minutes = 60;
+  // Cho phép timeSlotIds ngắn (1 ô 30 phút) để tương thích test concurrency cũ;
+  // với hour/minutes luôn bắt buộc tối thiểu 60 phút.
+  const allowShortSlot = Array.isArray(body.timeSlotIds) && body.timeSlotIds.length > 0;
+  const windowInfo = normalizeSlotWindow(
+    {
+      hour: body.hour,
+      minutes: body.minutes,
+      timeSlotIds: body.timeSlotIds,
+    },
+    { allowShortSlot }
+  );
 
-  if (Array.isArray(body.timeSlotIds) && body.timeSlotIds.length > 0) {
-    slotIndices = [...new Set(body.timeSlotIds.map(Number))];
-    if (slotIndices.some((s) => !Number.isInteger(s) || s < 0)) {
-      throw new AppError(400, 'timeSlotIds không hợp lệ');
-    }
-    startHour = 6 + slotIndices[0] * 0.5;
-    minutes = slotIndices.length * 30;
-  } else if (body.hour !== undefined && body.minutes !== undefined) {
-    startHour = Number(body.hour);
-    minutes = Number(body.minutes);
-    if (
-      Number.isNaN(startHour) ||
-      startHour < 6 ||
-      startHour > 21 ||
-      !Number.isInteger(minutes) ||
-      minutes < 60 ||
-      minutes % 30 !== 0
-    ) {
-      throw new AppError(400, 'Khung giờ đặt sân không hợp lệ');
-    }
-    const startSlot = Math.round((startHour - 6) * 2);
-    const slotCount = minutes / 30;
-    slotIndices = Array.from({ length: slotCount }, (_, i) => startSlot + i);
-  } else {
-    throw new AppError(400, 'Thiếu thông tin khung giờ đặt sân');
-  }
-
+  // Chủ đích BỎ QUA mọi total/deposit/bill/price/paid client gửi lên.
   return {
     fieldId,
     bookingDate,
     paymentMethod,
-    slotIndices,
-    startHour,
-    minutes,
+    slotIndices: windowInfo.slotIndices,
+    startHour: windowInfo.startHour,
+    minutes: windowInfo.minutes,
+    extras: Array.isArray(body.extras) ? body.extras : [],
+    allowShortSlot,
   };
 }
 
@@ -87,7 +77,40 @@ async function createSqlServerTx() {
   };
 }
 
-export function createBookingService(txFactory = createSqlServerTx) {
+export function createBookingService(
+  txFactory = createSqlServerTx,
+  { pricingService = defaultPricingService } = {}
+) {
+  // Lưu snapshot bất biến của hóa đơn theo mã đơn để khi chủ sân đổi bảng giá, đơn cũ vẫn giữ nguyên.
+  const snapshotsByCode = new Map();
+
+  async function quoteBooking(rawBody = {}) {
+    return pricingService.quote({
+      fieldId: rawBody.fieldId,
+      date: rawBody.date || rawBody.bookingDate,
+      hour: rawBody.hour,
+      minutes: rawBody.minutes,
+      timeSlotIds: rawBody.timeSlotIds,
+      extras: rawBody.extras,
+    });
+  }
+
+  async function getBookingByCode(code, requester = null) {
+    const normalizedCode = String(code || '').trim().toUpperCase();
+    const snapshot = snapshotsByCode.get(normalizedCode);
+
+    if (!snapshot) {
+      throw new AppError(404, 'Không tìm thấy đơn đặt sân');
+    }
+
+    const isStaff = requester?.role === 'STAFF' || requester?.role === 'OWNER';
+    if (requester && !isStaff && snapshot.userId !== requester.id) {
+      throw new AppError(403, 'Bạn không có quyền xem đơn đặt sân này');
+    }
+
+    return deepClone(snapshot);
+  }
+
   async function createBooking(userId, rawBody) {
     const input = normalizeBookingInput(rawBody);
     const tx = await txFactory();
@@ -107,6 +130,18 @@ export function createBookingService(txFactory = createSqlServerTx) {
       if (fieldRes.rows[0].status === 'MAINTENANCE') {
         throw new AppError(409, 'Sân đang bảo trì, không thể đặt');
       }
+
+      // Tính giá hoàn toàn ở Backend trong cùng transaction (bỏ qua giá từ client).
+      const quote = await pricingService.quote({
+        fieldId: input.fieldId,
+        date: input.bookingDate,
+        hour: input.startHour,
+        minutes: input.minutes,
+        extras: input.extras,
+        allowShortSlot: input.allowShortSlot,
+        executor: tx,
+      });
+      const billSnapshot = deepClone(quote.bill);
 
       // Xây dựng danh sách tham số IN (@p3, @p4, ...) cho T-SQL
       const slotPlaceholders = input.slotIndices.map((_, i) => `@p${i + 3}`).join(', ');
@@ -185,9 +220,10 @@ export function createBookingService(txFactory = createSqlServerTx) {
 
       await tx.commit();
 
-      return {
+      const responseBooking = {
         id: booking.id,
         code: booking.code,
+        userId: booking.user_id ?? userId,
         fieldId: booking.field_id,
         bookingDate: booking.booking_date,
         startHour: booking.start_hour,
@@ -196,7 +232,15 @@ export function createBookingService(txFactory = createSqlServerTx) {
         paymentMethod: booking.payment_method,
         holdExpiresAt: booking.hold_expires_at,
         slotIndices: input.slotIndices,
+        total: billSnapshot.total,
+        deposit: billSnapshot.deposit,
+        remaining: billSnapshot.remaining,
+        bill: billSnapshot,
       };
+
+      snapshotsByCode.set(String(booking.code).toUpperCase(), deepClone(responseBooking));
+
+      return responseBooking;
     } catch (err) {
       await tx.rollback().catch(() => {});
       if (err?.number === 2627 || err?.number === 2601 || err?.code === '23505') {
@@ -210,6 +254,8 @@ export function createBookingService(txFactory = createSqlServerTx) {
 
   return {
     createBooking,
+    quoteBooking,
+    getBookingByCode,
   };
 }
 

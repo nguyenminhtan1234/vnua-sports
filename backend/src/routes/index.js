@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { createAuthRouter } from './auth.routes.js';
 import { createBookingRouter } from './booking.routes.js';
 import { createScheduleRouter } from './schedule.routes.js';
+import { createPricingRouter } from './pricing.routes.js';
 import { authenticate, authorize } from '../middlewares/auth.middleware.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { query } from '../config/db.js';
@@ -61,7 +62,13 @@ async function defaultHealthCheck() {
   return checks;
 }
 
-export function createApiRouter({ authService, bookingService, scheduleService, healthCheck } = {}) {
+export function createApiRouter({
+  authService,
+  bookingService,
+  scheduleService,
+  pricingService,
+  healthCheck,
+} = {}) {
   const router = Router();
 
   router.get('/health', async (_req, res) => {
@@ -89,6 +96,7 @@ export function createApiRouter({ authService, bookingService, scheduleService, 
   router.use('/auth', createAuthRouter(authService));
   router.use('/bookings', createBookingRouter(bookingService));
   router.use('/schedule', createScheduleRouter(scheduleService));
+  router.use('/pricing', createPricingRouter(pricingService));
 
   // Tuyến quản trị nhân viên: chỉ STAFF và OWNER
   router.get('/staff/access-check', authenticate, authorize('STAFF', 'OWNER'), (req, res) => {

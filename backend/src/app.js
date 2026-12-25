@@ -48,7 +48,13 @@ export function parseAllowedOrigins(rawOrigins = process.env.CORS_ORIGIN) {
   return parsed.length > 0 ? Array.from(new Set(parsed)) : [...DEFAULT_ALLOWED_ORIGINS];
 }
 
-export function createApp({ authService, bookingService, scheduleService, healthCheck } = {}) {
+export function createApp({
+  authService,
+  bookingService,
+  scheduleService,
+  pricingService,
+  healthCheck,
+} = {}) {
   const app = express();
   const allowedOrigins = parseAllowedOrigins();
   const allowAllOrigins = allowedOrigins.includes('*');
@@ -72,7 +78,7 @@ export function createApp({ authService, bookingService, scheduleService, health
   );
   app.use(express.json());
 
-  app.use('/api', createApiRouter({ authService, bookingService, scheduleService, healthCheck }));
+  app.use('/api', createApiRouter({ authService, bookingService, scheduleService, pricingService, healthCheck }));
 
   // Phục vụ trực tiếp Frontend trên cùng 1 cổng khi chạy Express đơn lẻ (go-live 1 tiến trình).
   const serveStatic = process.env.SERVE_FRONTEND !== 'false';
