@@ -4,6 +4,7 @@ import {
     referenceRates, money, periods, dayTypes
 } from './data.js';
 import { setupOrders, refreshOrders } from './orders.js';
+import { setupReports, showReport } from './reports.js';
 
 // Nhân viên và chủ sân cùng quản lý dịch vụ. Chỉ chủ sân được sửa giá thuê sân.
 let owner;
@@ -23,6 +24,10 @@ function showTab()
     {
         document.querySelector(tab.hash).hidden = tab !== selected;
         tab.classList.toggle('active', tab === selected);
+    }
+    if (selected.hash === '#reports')
+    {
+        showReport();
     }
     window.scrollTo(0, 0);
 }
@@ -327,6 +332,7 @@ startPage(function setupAdmin()
         rateForm.onsubmit = saveRates;
         document.querySelector('#newField').onclick = () => editField();
         document.querySelector('#closeField').onclick = () => document.querySelector('#fieldEditor').close();
+        setupReports();
     }
     else
     {
@@ -339,4 +345,5 @@ startPage(function setupAdmin()
 {
     refreshOrders(order);
     showFieldStatus();
+    if (owner && location.hash === '#reports') showReport();
 });

@@ -273,7 +273,8 @@ dialog::backdrop
 }
 
 .rates,
-#fieldStatus
+#fieldStatus,
+#metrics
 {
     display: grid;
     gap: 16px;
@@ -303,6 +304,42 @@ dialog::backdrop
     border: 1px solid var(--line);
     padding: 14px;
     border-radius: 14px;
+}
+
+#metrics
+{
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+}
+
+#metrics div
+{
+    padding: 20px;
+    background: white;
+    border-radius: 18px;
+    border: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 14px;
+}
+
+#metrics div:first-child
+{
+    background: #123e29;
+    color: #e5f8e4;
+}
+
+#metrics strong
+{
+    display: block;
+    margin-top: 8px;
+    font-size: clamp(18px, 2vw, 26px);
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+}
+
+#recent
+{
+    margin-top: 16px;
 }
 
 @media (max-width: 760px)
@@ -337,6 +374,11 @@ dialog::backdrop
     .rates
     {
         grid-template-columns: 1fr;
+    }
+
+    #metrics div
+    {
+        padding: 12px;
     }
 
     .workspace input,
@@ -378,8 +420,119 @@ dialog::backdrop
     color: #99392d;
 }
 
+.report-head
+{
+    margin-top: 28px;
+}
+
+.report-head .eyebrow
+{
+    color: var(--green);
+    margin-bottom: 6px;
+}
+
+#reports.waiting > :not(.report-head, .scope)
+{
+    display: none;
+}
+
+#metrics div:first-child strong
+{
+    color: var(--lime);
+}
+
+.report-grid
+{
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 18px;
+}
+
+.ring
+{
+    display: grid;
+    place-items: center;
+    width: 158px;
+    aspect-ratio: 1;
+    margin: 18px auto;
+    border-radius: 50%;
+    background: conic-gradient(var(--green) var(--fill,0%), #e8efe7 0);
+}
+.ring strong
+{
+    display: grid;
+    place-items: center;
+    width: 76%;
+    aspect-ratio: 1;
+    background: white;
+    border-radius: 50%;
+    font-size: 26px;
+}
+#capacity
+{
+    text-align: center;
+    color: var(--muted);
+    font-size: 14px;
+}
+
+.bar-label
+{
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 18px;
+}
+
+.track
+{
+    background: #e8efe7;
+    height: 10px;
+    margin: 9px 0 4px;
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.track i
+{
+    display: block;
+    background: var(--green);
+    height: 100%;
+    border-radius: inherit;
+}
+
+#breakdown
+{
+    max-height: 335px;
+    overflow: auto;
+}
+
+@media (max-width: 900px)
+{
+    #metrics
+    {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .report-grid
+    {
+        grid-template-columns: 1fr;
+        gap: 0;
+    }
+}
 @media (max-width: 480px)
 {
+    .report-head .tools
+    {
+        width: 100%;
+    }
+
+    .report-head input
+    {
+        min-width: 0;
+        flex: 1 1 138px;
+    }
+
     .tabs
     {
         gap: 4px;
