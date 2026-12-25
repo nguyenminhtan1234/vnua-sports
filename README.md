@@ -6,10 +6,10 @@ Monorepo cho đồ án môn học (Nhóm 4 thành viên: FE, BE, TEST, DEPLOY).
 
 ```text
 vnua-sports/
-├── backend/              # Node.js + Express 5 + Prisma 7 + PostgreSQL + Redis
+├── backend/              # Node.js + Express 5 + Prisma 6 + SQL Server 2022 + Redis
 │   ├── prisma/           # schema.prisma & seed.js
 │   └── src/
-│       ├── config/       # PrismaClient (pg adapter), Redis lock helper
+│       ├── config/       # PrismaClient, Redis lock helper
 │       ├── controllers/  # auth, field, booking, staff, owner, service
 │       ├── jobs/         # releaseExpiredSlots.js (nhả slot Tạm khóa sau 10 phút)
 │       ├── middlewares/  # JWT auth, RBAC authorize, error handler (409 Conflict)
@@ -18,36 +18,34 @@ vnua-sports/
 │       ├── utils/        # apiResponse.js, bookingCode.js
 │       ├── app.js
 │       └── server.js
-├── frontend/             # React 19 + Vite 8 + Tailwind CSS 4 (#133C26, #1B6B3A, #E9F2EC)
-│   └── src/
-│       ├── api/          # Axios API client
-│       ├── components/   # Layout, ProtectedRoute
-│       ├── context/      # AuthContext
-│       ├── hooks/        # useAuth
-│       └── pages/        # Customer, Staff, Owner screens
+├── frontend/             # HTML/CSS/JS tĩnh (phục vụ chung cổng 3000 qua Express)
+│   ├── assets/           # Tài nguyên hình ảnh
+│   ├── css/              # Stylesheets
+│   ├── data/             # Dữ liệu mẫu tĩnh
+│   ├── js/               # Logic giao diện & gọi API (/api/*)
+│   ├── pages/            # Các trang con (auth, booking, my-bookings, admin...)
+│   └── index.html        # Trang chủ
 ├── tests/                # concurrency-k6/ & e2e-playwright/
-└── docker-compose.yml    # PostgreSQL 16 + Redis 7
+└── docker-compose.yml    # SQL Server 2022 + Redis 7
 ```
 
 ## Khởi chạy nhanh
 
 ```bash
-# 1. Khởi động PostgreSQL & Redis
+# 1. Khởi động SQL Server 2022 & Redis 7
 docker compose up -d
 
-# 2. Backend
+# 2. Backend (kiêm phục vụ Frontend trên cùng cổng 3000)
 cd backend
 cp .env.example .env
+npm install
 npx prisma generate
 npx prisma migrate dev --name init
 npm run prisma:seed
 npm run dev
-
-# 3. Frontend
-cd frontend
-cp .env.example .env
-npm run dev
 ```
+
+Mở trình duyệt tại `http://localhost:3000` (hoặc `http://localhost:3000/pages/auth#login`). Không cần bấm nút Go Live (cổng `5500`) của VS Code để tránh lỗi CORS/404 API.
 
 ## Go-Live 1 cổng (Khuyên dùng)
 

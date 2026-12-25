@@ -1,14 +1,22 @@
 services:
-  postgres:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: vnua_sports_db_staging
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-vnua_admin}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vnua_password_123}
-      POSTGRES_DB: ${POSTGRES_DB:-vnua_sports}
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:-Vnua@Password123}
+      MSSQL_PID: ${MSSQL_PID:-Developer}
+    ports:
+      - "${SQLSERVER_PORT:-1433}:1433"
+    volumes:
+      - sqlserver_data:/var/opt/mssql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vnua_admin} -d ${POSTGRES_DB:-vnua_sports}"]
-      interval: 10s
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$${MSSQL_SA_PASSWORD}\" -C -Q \"SELECT 1\" || exit 1"]
+      interval: 15s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 30s
 
   redis:
     healthcheck:
@@ -38,12 +46,12 @@ services:
     container_name: vnua_sports_worker_staging
     restart: unless-stopped
     depends_on:
-      postgres:
+      sqlserver:
         condition: service_healthy
     environment:
       NODE_ENV: production
-      STORE_MODE: ${WORKER_STORE_MODE:-postgres}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-vnua_admin}:${POSTGRES_PASSWORD:-vnua_password_123}@postgres:5432/${POSTGRES_DB:-vnua_sports}
+      STORE_MODE: ${WORKER_STORE_MODE:-sqlserver}
+      DATABASE_URL: sqlserver://sqlserver:1433;database=${MSSQL_DB:-vnua_sports};user=sa;password=${MSSQL_SA_PASSWORD:-Vnua@Password123};encrypt=true;trustServerCertificate=true
       CRON_INTERVAL_MS: ${CRON_INTERVAL_MS:-30000}
       HOLD_EXPIRE_REASON: ${HOLD_EXPIRE_REASON:-Hết thời gian giữ chỗ QR (10 phút)}
 
@@ -56,7 +64,7 @@ services:
     container_name: vnua_sports_backend_staging
     restart: unless-stopped
     depends_on:
-      postgres:
+      sqlserver:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -65,7 +73,7 @@ services:
       PORT: 5000
       HOST: 0.0.0.0
       SERVE_FRONTEND: "false"
-      DATABASE_URL: postgresql://${POSTGRES_USER:-vnua_admin}:${POSTGRES_PASSWORD:-vnua_password_123}@postgres:5432/${POSTGRES_DB:-vnua_sports}
+      DATABASE_URL: sqlserver://sqlserver:1433;database=${MSSQL_DB:-vnua_sports};user=sa;password=${MSSQL_SA_PASSWORD:-Vnua@Password123};encrypt=true;trustServerCertificate=true
       REDIS_URL: redis://redis:6379
       JWT_SECRET: ${JWT_SECRET:-change-me-on-staging}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost,http://localhost:80,http://127.0.0.1}
@@ -76,3 +84,6 @@ services:
       retries: 3
     ports:
       - "${BACKEND_PORT:-5000}:5000"
+
+volumes:
+  sqlserver_data:
