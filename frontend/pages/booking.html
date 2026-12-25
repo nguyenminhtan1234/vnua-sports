@@ -6,13 +6,10 @@
     <title>Đặt sân | VNUA Sports</title>
     <link rel="stylesheet" href="../css/common.css">
     <link rel="stylesheet" href="../css/booking.css">
-    <script defer src="../js/common.js"></script>
-    <script defer src="../js/data.js"></script>
-    <script defer src="../js/booking.js"></script>
+    <script type="module" src="../js/booking.js"></script>
 </head>
 
 <body data-page="booking">
-    <!-- Đầu và chân trang được tạo trong common.js -->
     <header></header>
 
     <main class="content">
@@ -21,6 +18,7 @@
         <div class="columns">
             <section class="panel stack">
                 <h2>Người liên hệ</h2>
+                <p class="muted">Thông tin liên hệ được gửi kèm yêu cầu đặt sân. Hãy kiểm tra trước khi xác nhận.</p>
                 <form id="contact" class="stack">
                     <label>
                         <span>Họ và tên</span>
@@ -55,16 +53,17 @@
                             placeholder="Nhập email của bạn"
                         >
                     </label>
-                    <h3>Dịch vụ đi kèm</h3>
+                    <h3>Dịch vụ tham khảo</h3>
+                    <p class="muted">Giá và dịch vụ chỉ dùng để dự tính. Vui lòng xác nhận tại quầy.</p>
                     <div id="extras" class="services"></div>
                     <a class="link" href="rules.html">Xem quy định sử dụng</a>
                 </form>
             </section>
             <aside class="side stack">
-                <h2>Lịch đặt của bạn</h2>
+                <h2>Chi phí dự kiến</h2>
                 <!-- Thông tin sân do booking.js điền theo lựa chọn trên lịch -->
                 <div id="summary" class="stack"></div>
-                <button class="button" form="contact">Tiếp tục thanh toán</button>
+                <button class="button" form="contact">Kiểm tra lịch đặt</button>
                 <a class="link" href="field-detail.html" data-keep>Quay lại chi tiết sân</a>
             </aside>
         </div>

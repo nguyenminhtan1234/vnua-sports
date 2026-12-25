@@ -17,7 +17,7 @@
     display: block;
     cursor: pointer;
     background: var(--pale);
-    border-radius: 20px;
+    border-radius: var(--panel-radius);
     padding: 20px;
 }
 
@@ -73,72 +73,7 @@
     font-size: 20px;
 }
 
-/* Phiếu đặt sân và các trạng thái thanh toán */
-.center
-{
-    text-align: center;
-}
-
-.center p
-{
-    margin: 6px auto;
-}
-
-.center h3
-{
-    font-size: 22px;
-}
-
-.center .qr
-{
-    width: min(168px, 100%);
-    height: auto;
-    margin: 42px auto;
-    border-radius: 0;
-}
-
-.simulate
-{
-    display: inline-block;
-    margin-top: 8px;
-}
-
-.receipt
-{
-    padding: 24px;
-    border-radius: 20px;
-    align-self: center;
-    max-width: 500px;
-}
-
-.receipt strong
-{
-    color: var(--green);
-    font-size: 15px;
-}
-
-.receipt .cost
-{
-    font-weight: 700;
-    font-size: clamp(32px, 5vw, 48px);
-    margin: 6px 0;
-}
-
-.cash
-{
-    background: #fcf2d9;
-}
-
-.paid
-{
-    background: var(--pale);
-}
-
-.amount
-{
-    font-size: 32px;
-}
-
+/* Mã phiếu sau khi đặt sân */
 .ticket
 {
     font-size: clamp(24px, 4vw, 36px);
@@ -147,8 +82,7 @@
 
 @media (max-width: 470px)
 {
-    .choice,
-    .receipt
+    .choice
     {
         padding: 16px;
     }

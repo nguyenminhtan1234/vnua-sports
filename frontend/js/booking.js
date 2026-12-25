@@ -1,20 +1,13 @@
-// Dữ liệu của lượt đặt hiện tại. Bản nháp giúp quay lại sửa thông tin trong cùng tab.
-const draftKey = 'vnuaContact';
-const field = fields.find(item => item.id === Number(params.get('field'))) || fields[0];
-let hour = Number(params.get('hour'));
-if (!params.has('hour'))
-{
-    hour = getHours(field.id, playDate, duration)[0];
-    if (hour === undefined)
-    {
-        playDate.setDate(playDate.getDate() + 1);
-        hour = getHours(field.id, playDate, duration)[0];
-    }
-}
+import { api, currentUser, isStaff, page, readSession, saveSession, safe } from './modules/common.js';
+import {
+    fields, bookings, live, setupDuration, startPage, duration, playDate, pad, dateKey, makeQuery,
+    money, canBook, timeRange, formatDate, loadCalendar, setCalendar, saveBookings, orderStatus,
+    isExpired, requestedDuration, params, showConflict
+} from './modules/data.js';
+import { previewBill, billDetails, setupServices, servicePayload } from './modules/billing.js';
 
-const query = makeQuery(field.id, playDate, hour, duration);
-const draft = JSON.parse(sessionStorage.getItem(draftKey));
-const contact = draft && draft.query === query ? draft : { extras: [] };
+const draftKey = 'vnuaDraft';
+let field, hour, query, contact;
 
 function setText(selector, text)
 {
@@ -24,7 +17,7 @@ function setText(selector, text)
     }
 }
 
-// Ngày và thời lượng được truyền qua URL. Thông tin cá nhân chỉ nằm trong bản nháp và đơn mẫu.
+// Chỉ chuyển sân và thời gian trên URL.
 function updateLinks()
 {
     const search = makeQuery(field.id, playDate, hour, duration);
@@ -37,61 +30,37 @@ function updateLinks()
 function showDetail()
 {
     setText('h1', field.name);
-    setText('.subtitle', field.address);
+    setText('.subtitle', 'Sân ' + field.players + ' người');
     setText('#players', field.players);
     setText('#date', playDate.toLocaleDateString('vi-VN', { dateStyle: 'full' }));
 
-    async function showRent()
+    function showRent()
     {
-        let bill = makeBill(field, playDate, hour, duration);
-        try
-        {
-            const apiBase = window.VNUA_API_BASE || 'http://localhost:3000/api';
-            const res = await fetch(`${apiBase}/bookings/quote`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    fieldId: field.id,
-                    date: dateKey(playDate),
-                    hour,
-                    minutes: duration,
-                }),
-            });
-            if (res.ok)
-            {
-                const body = await res.json();
-                if (body?.data?.total !== undefined) bill = body.data;
-            }
-        }
-        catch {}
-
         setText('.time', timeRange(hour, duration));
-        setText('.cost', money(bill.total));
-        const rent = document.querySelector('#rent');
-        rent.innerHTML = '';
-        for (const line of bill.lines || [])
-        {
-            rent.innerHTML += `<p>${line.label} · ${money(line.cost)}</p>`;
-        }
         updateLinks();
+        previewBill({ field, date: playDate, hour, minutes: duration }, bill => {
+            setText('.cost', money(bill.total));
+            document.querySelector('#rent').innerHTML = bill.lines.map(line =>
+                `<p>${safe(line.label)} · ${money(line.cost)}</p>`).join('');
+        });
     }
 
     const select = setupDuration(showRent);
     for (const option of select.options)
     {
-        option.disabled = !canBook(field.id, playDate, hour, Number(option.value));
+        option.disabled = !canBook(field, hour, Number(option.value));
     }
     showRent();
 }
 
-// Phiếu đã tạo dùng giá tại thời điểm đặt, kể cả khi chủ sân sửa bảng giá sau đó.
-function showSummary(target, order)
+// Phiếu giữ lại chi phí dự tính tại thời điểm gửi yêu cầu.
+function showSummary(order)
 {
-    document.querySelector(target).innerHTML = `
+    document.querySelector('#summary').innerHTML = `
         <strong class="name">${safe(order.fieldName)}</strong>
         <span>${formatDate(order.date)}</span>
         <strong class="slot">${timeRange(order.hour, order.minutes)} · ${order.minutes} phút</strong>
-        ${billDetails(order.bill, order.paid, order.status === 'Đã hủy')}`;
+        ${billDetails(order.bill, order.official ? order.paid : null)}`;
 }
 
 function makeOrder()
@@ -104,11 +73,19 @@ function makeOrder()
         minutes: duration,
         name: contact.name,
         phone: contact.phone,
-        email: contact.email,
-        mine: !isStaff,
-        bill: makeBill(field, playDate, hour, duration, contact.extras),
-        paid: 0
+        email: contact.email
     };
+}
+
+function previewOrder(order)
+{
+    const selection = { field, date: playDate, hour, minutes: duration, extras: contact.extras };
+    previewBill(selection, bill => {
+        // Khi đã đặt thành công, giữ hóa đơn của đơn vừa tạo.
+        if (order.code) return;
+        order.bill = bill;
+        showSummary(order);
+    });
 }
 
 // Dùng ô số của trình duyệt để chọn số lượng. Chỉ tính các dịch vụ có số lượng dương.
@@ -118,43 +95,112 @@ function setupBooking()
     const extras = document.querySelector('#extras');
     for (const id of ['name', 'phone', 'email'])
     {
-        document.getElementById(id).value = contact[id] || '';
+        document.getElementById(id).value = contact[id] ?? (isStaff ? '' : currentUser[id] || '');
+    }
+    if (live.services)
+    {
+        form.querySelector('h3').textContent = 'Dịch vụ đi kèm';
+        form.querySelector('h3 + p').textContent = 'Chọn số lượng để cập nhật tiền cọc dự kiến.';
     }
     setupServices(extras, contact.extras, function (items)
     {
         contact.extras = items;
-        showSummary('#summary', makeOrder());
+        previewOrder(makeOrder());
     });
 
     form.onsubmit = function (event)
     {
         event.preventDefault();
+        contact.userId = currentUser.id;
         contact.query = query;
         contact.name = form.querySelector('#name').value.trim();
         contact.phone = form.querySelector('#phone').value;
         contact.email = form.querySelector('#email').value.trim();
-        sessionStorage.setItem(draftKey, JSON.stringify(contact));
+        saveSession(draftKey, contact);
         location.href = 'payment.html' + query;
     };
 }
 
-// Chỉ thêm đơn khi xác nhận tại quầy hoặc bấm mô phỏng cọc QR.
-function finishOrder(order, qr)
+function bookingPayload(order, method)
 {
-    if (!canBook(field.id, playDate, hour, duration))
+    return {
+        fieldId: order.fieldId,
+        date: order.date,
+        hour: order.hour,
+        minutes: order.minutes,
+        contactName: order.name,
+        contactPhone: order.phone,
+        contactEmail: order.email || null,
+        extras: servicePayload(contact.extras),
+        paymentMethod: method
+    };
+}
+
+function saveReceipt(order, result, message)
+{
+    // Ưu tiên hóa đơn từ máy chủ khi API hỗ trợ.
+    Object.assign(order, {
+        code: result.code,
+        bill: result.bill || order.bill,
+        paid: result.paid ?? 0,
+        official: Boolean(result.bill),
+        createdAt: result.createdAt || new Date().toISOString(),
+        status: result.status,
+        method: result.paymentMethod,
+        holdExpiresAt: result.holdExpiresAt
+    });
+    bookings.push(order);
+    try
+    {
+        saveBookings();
+        sessionStorage.removeItem(draftKey);
+    }
+    catch
+    {
+        message.textContent = 'Đã tạo đơn ' + result.code + '. Hãy lưu mã vì trình duyệt không lưu được phiếu.';
+        return;
+    }
+    location.replace('payment.html?code=' + encodeURIComponent(order.code));
+}
+
+function returnToSchedule()
+{
+    location.replace('schedule.html' + query + '&conflict=1');
+}
+
+async function submitBooking(form, order)
+{
+    const submit = document.querySelector('[form="method"]');
+    const message = document.querySelector('#result');
+    if (submit.disabled) return;
+    if (!canBook(field, hour, duration))
     {
         showConflict();
         location.replace('schedule.html' + query);
         return;
     }
-    order.code = 'VNUA-' + (1001 + bookings.length);
-    order.method = qr ? 'QR' : 'Tại sân';
-    order.status = qr ? 'Đã xác nhận' : 'Chờ xác nhận';
-    order.paid = qr ? order.bill.deposit : 0;
-    bookings.push(order);
-    saveBookings();
-    sessionStorage.removeItem(draftKey);
-    location.replace('payment.html?code=' + order.code);
+    submit.disabled = true;
+    message.textContent = 'Đang gửi yêu cầu đặt sân…';
+
+    try
+    {
+        // Kiểm tra lần cuối trên lịch. Máy chủ vẫn quyết định nếu hai người đặt cùng lúc.
+        setCalendar(await loadCalendar(playDate));
+        if (!canBook(field, hour, duration)) return returnToSchedule();
+
+        const payload = bookingPayload(order, form.elements.method.value);
+        const result = await api('/bookings', payload);
+        if (!result.code || !result.status) throw new Error();
+        saveReceipt(order, result, message);
+    }
+    catch (error)
+    {
+        if (error.status === 401) return; // api() đã chuyển về đăng nhập.
+        if (error.status === 409) return returnToSchedule();
+        message.textContent = error.status ? error.message :
+            'Chưa nhận được kết quả. Hãy kiểm tra với quầy trước khi thử lại.';
+        submit.disabled = false;
+    }
 }
 
 function setupPayment()
@@ -164,96 +210,92 @@ function setupPayment()
         location.replace('booking.html' + query);
         return;
     }
-    const order = makeOrder();
-    const form = document.querySelector('#method');
-    const method = form.elements.method;
-    showSummary('#summary', order);
-    setText('.cost', money(order.bill.deposit));
-    setText('.code', 'VNUA-' + (1001 + bookings.length));
 
-    form.onchange = function ()
-    {
-        document.querySelector('#cashGuide').hidden = method.value === 'qr';
-        document.querySelector('#qrGuide').hidden = method.value !== 'qr';
-    };
-    form.onsubmit = function (event)
-    {
+    const form = document.querySelector('#method');
+    const submit = document.querySelector('[form="method"]');
+    const order = makeOrder();
+    if (live.fields && live.services)
+        document.querySelector('aside .muted').textContent = 'Chi phí cuối cùng theo hóa đơn của máy chủ.';
+    previewOrder(order);
+    submit.disabled = false;
+    form.onsubmit = event => {
         event.preventDefault();
-        if (method.value === 'qr')
-        {
-            location.hash = 'qr';
-            return;
-        }
-        finishOrder(order, false);
+        submitBooking(form, order);
     };
-    document.querySelector('#pay').onclick = function ()
-    {
-        finishOrder(order, true);
-    };
-    form.onchange();
-    showStep(['method', 'qr']);
 }
 
-// Mở lại phiếu bằng mã đơn để tải lại trang không tạo thêm đơn.
 function showReceipt(order)
 {
-    let result = order.method === 'QR' ? 'success' : 'cash';
-    if (order.status === 'Đã hủy' || order.paid === order.bill.total || (order.paid && order.method !== 'QR'))
+    document.querySelector('#paymentForm').hidden = true;
+    document.querySelector('#receipt').hidden = false;
+    setText('h1', orderStatus(order));
+    setText('#code', order.code);
+    setText('.subtitle', 'Hãy lưu mã đơn để đối chiếu tại quầy.');
+    if (isExpired(order))
     {
-        result = 'confirmation';
+        setText('#receiptInfo', 'Thời hạn giữ chỗ đã kết thúc. Hãy kiểm tra lịch trước khi đặt lại.');
     }
-    const step = showStep([result, 'confirmation']);
-    setText('.code', order.code);
-    setText('.cost', money(order.bill.deposit));
-    const payment = order.status === 'Đã hủy' ? '' : ' · ' + paymentLabel(order);
-    setText('#receiptInfo', order.method + ' · ' + order.status + payment);
-    if (order.status === 'Đã hủy')
+    else if (order.status === 'TEMP_LOCKED' && order.holdExpiresAt)
     {
-        setText('h1[data-step="confirmation"]', 'Lịch đặt đã hủy');
-        setText('p[data-step="confirmation"]', 'Liên hệ quầy nếu cần đối chiếu tiền cọc.');
+        setText('#receiptInfo', 'Hạn giữ chỗ ' + new Date(order.holdExpiresAt).toLocaleString('vi-VN') +
+            '. Chưa thu tiền cọc. Vui lòng liên hệ quầy.');
+    }
+    else if (order.status !== 'PENDING_CONFIRMATION')
+    {
+        setText('#receiptInfo', orderStatus(order));
+    }
+    showHoldClock(order);
+    if (order.official)
+    {
+        setText('aside h2', 'Hóa đơn');
+        setText('aside .muted', 'Số tiền theo phản hồi của máy chủ.');
     }
     const link = document.querySelector('#orders');
     link.href = isStaff ? 'admin.html#orders' : 'my-bookings.html';
     link.textContent = isStaff ? 'Quản lý lịch đặt' : 'Lịch đặt của tôi';
-    showSummary(step === 'confirmation' ? '#ticketSummary' : '#summary', order);
+    showSummary(order);
 }
 
-function setupPage()
+function showHoldClock(order)
+{
+    const clock = document.querySelector('#holdClock');
+    if (order.status === 'TEMP_LOCKED' && order.holdExpiresAt && !isExpired(order))
+    {
+        const update = () => {
+            const seconds = Math.ceil((Date.parse(order.holdExpiresAt) - Date.now()) / 1000);
+            clock.textContent = seconds > 0 ? 'Còn ' + pad(Math.floor(seconds / 60)) + ':' + pad(seconds % 60) : '';
+            if (seconds > 0) setTimeout(update, 1000);
+        };
+        update();
+    }
+}
+
+startPage(function setupPage()
 {
     if (page === 'payment' && params.has('code'))
     {
         const order = bookings.find(item => item.code === params.get('code'));
-        if (order && (isStaff || order.mine))
-        {
-            showReceipt(order);
-        }
-        else
-        {
-            location.replace('my-bookings.html');
-        }
+        if (order?.code) showReceipt(order);
+        else location.replace(isStaff ? 'admin.html' : 'my-bookings.html');
         return;
     }
 
-    if (!canBook(field.id, playDate, hour, duration))
+    field = fields.find(item => item.id === Number(params.get('field')));
+    hour = Number(params.get('hour'));
+    if (!field || params.get('date') !== dateKey(playDate) || requestedDuration !== duration ||
+        !canBook(field, hour, duration))
     {
-        showConflict();
-        location.replace('schedule.html' + location.search);
+        location.replace('schedule.html');
         return;
     }
+    query = makeQuery(field.id, playDate, hour, duration);
+    const draft = readSession(draftKey);
+    contact = draft && draft.userId === currentUser?.id && draft.query === query ? draft : { extras: [] };
     updateLinks();
-    if (page === 'field-detail')
-    {
-        showDetail();
-    }
-    else if (page === 'booking')
-    {
-        setupBooking();
-    }
-    else
-    {
-        setupPayment();
-    }
-}
-
-window.addEventListener('hashchange', setupPage);
-setupPage();
+    if (page === 'field-detail') showDetail();
+    else if (page === 'booking') setupBooking();
+    else setupPayment();
+}, function (order)
+{
+    if (page === 'payment' && params.get('code') === order.code) showReceipt(order);
+});
