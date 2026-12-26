@@ -31,7 +31,7 @@ CREATE TABLE dbo.InventoryTransactions (
     TxType     VARCHAR(20)       NOT NULL,
     Quantity   INT               NOT NULL,
     Note       NVARCHAR(255)     NULL,
-    CreatedBy  INT               NULL,      -- Nhân viên/chủ sân thao tác
+    CreatedBy  INT               NULL,      -- Chủ sân (OWNER) thao tác
     CreatedAt  DATETIME2(3)      NOT NULL CONSTRAINT DF_InvTx_CreatedAt DEFAULT SYSUTCDATETIME(),
     CONSTRAINT PK_InventoryTransactions          PRIMARY KEY (Id),
     CONSTRAINT FK_InvTx_Services                 FOREIGN KEY (ServiceId) REFERENCES dbo.Services (Id),
@@ -49,25 +49,22 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_InvTx_Booking' AND ob
 GO
 
 /* ---------------------------------------------------------------------
-   3. Dữ liệu mẫu: Nước uống, Áo tập, Thuê bóng
+   3. Dữ liệu mẫu: Nước uống, Áo tập, Thuê bóng (khớp FE & DEFAULT_SERVICES)
    --------------------------------------------------------------------- */
-IF NOT EXISTS (SELECT 1 FROM dbo.Services WHERE Name = N'Nước suối')
-    INSERT INTO dbo.Services (Name, Price) VALUES (N'Nước suối', 10000);
-IF NOT EXISTS (SELECT 1 FROM dbo.Services WHERE Name = N'Nước tăng lực')
-    INSERT INTO dbo.Services (Name, Price) VALUES (N'Nước tăng lực', 15000);
-IF NOT EXISTS (SELECT 1 FROM dbo.Services WHERE Name = N'Áo tập (1 áo)')
-    INSERT INTO dbo.Services (Name, Price) VALUES (N'Áo tập (1 áo)', 3000);
-IF NOT EXISTS (SELECT 1 FROM dbo.Services WHERE Name = N'Thuê bóng thi đấu')
-    INSERT INTO dbo.Services (Name, Price) VALUES (N'Thuê bóng thi đấu', 25000);
+IF NOT EXISTS (SELECT 1 FROM dbo.Services WHERE Name = N'Nước uống')
+    INSERT INTO dbo.Services (Name, Price) VALUES (N'Nước uống', 10000);
+IF NOT EXISTS (SELECT 1 FROM dbo.Services WHERE Name = N'Áo tập')
+    INSERT INTO dbo.Services (Name, Price) VALUES (N'Áo tập', 5000);
+IF NOT EXISTS (SELECT 1 FROM dbo.Services WHERE Name = N'Thuê bóng')
+    INSERT INTO dbo.Services (Name, Price) VALUES (N'Thuê bóng', 20000);
 GO
 
 INSERT INTO dbo.ServiceInventory (ServiceId, ItemType, Unit, QuantityOnHand, QuantityRented, MinThreshold)
 SELECT s.Id, v.ItemType, v.Unit, v.QtyOnHand, 0, v.MinThreshold
 FROM (VALUES
-    (N'Nước suối',         'CONSUMABLE', N'Chai', 100, 20),
-    (N'Nước tăng lực',     'CONSUMABLE', N'Lon',   60, 15),
-    (N'Áo tập (1 áo)', 'RENTAL',     N'Bộ',    60,  2),
-    (N'Thuê bóng thi đấu', 'RENTAL',     N'Quả',   12,  3)
+    (N'Nước uống', 'CONSUMABLE', N'Chai', 100, 20),
+    (N'Áo tập',    'RENTAL',     N'Áo',    60, 10),
+    (N'Thuê bóng', 'RENTAL',     N'Quả',   12,  3)
 ) AS v (ServiceName, ItemType, Unit, QtyOnHand, MinThreshold)
 INNER JOIN dbo.Services s ON s.Name = v.ServiceName
 WHERE NOT EXISTS (SELECT 1 FROM dbo.ServiceInventory i WHERE i.ServiceId = s.Id);
