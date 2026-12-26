@@ -8,7 +8,7 @@ import { createPricingService } from '../src/services/pricing.service.js';
 process.env.JWT_SECRET = 'test_jwt_secret_vnua_sports';
 
 function createConcurrentSqlServerTxFactory() {
-  const fields = [{ id: 1, status: 'AVAILABLE' }];
+  const fields = [{ id: 1, name: 'Sân 7 người - A1', status: 'AVAILABLE' }];
   const bookings = [];
   const bookingSlots = [];
   let nextBookingId = 1;
@@ -49,7 +49,7 @@ function createConcurrentSqlServerTxFactory() {
       async query(sql, params = []) {
         const norm = sql.replace(/\s+/g, ' ').trim();
 
-        if (norm.startsWith('SELECT id, status FROM fields WITH (UPDLOCK, ROWLOCK) WHERE id = @p1')) {
+        if (norm.startsWith('SELECT id, name, status FROM fields WITH (UPDLOCK, ROWLOCK) WHERE id = @p1') || norm.startsWith('SELECT id, status FROM fields WITH (UPDLOCK, ROWLOCK) WHERE id = @p1')) {
           return { rows: fields.filter((f) => f.id === params[0]) };
         }
 
@@ -88,6 +88,10 @@ function createConcurrentSqlServerTxFactory() {
               bookingSlots.splice(i, 1);
             }
           }
+          return { rows: [] };
+        }
+
+        if (norm.startsWith('INSERT INTO dbo.booking_lines') || norm.startsWith('INSERT INTO dbo.booking_extras')) {
           return { rows: [] };
         }
 
@@ -181,6 +185,8 @@ describe('Booking Concurrency & Hold Lock (SQL Server)', () => {
           fieldId: 1,
           bookingDate: '2026-12-20',
           timeSlotIds: [1],
+          contactName: 'Nguyễn Minh Anh',
+          contactPhone: '0900000000',
           paymentMethod: 'QR_TRANSFER',
         }),
       })

@@ -6,6 +6,7 @@ import { createScheduleRouter } from './schedule.routes.js';
 import { createPricingRouter } from './pricing.routes.js';
 import { createStatsRouter } from './stats.routes.js';
 import { createFieldRouter } from './field.routes.js';
+import { createServiceRouter } from './service.routes.js';
 import { authenticate, authorize } from '../middlewares/auth.middleware.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { query } from '../config/db.js';
@@ -71,6 +72,7 @@ export function createApiRouter({
   pricingService,
   statsService,
   fieldService,
+  serviceService,
   healthCheck,
 } = {}) {
   const router = Router();
@@ -102,6 +104,7 @@ export function createApiRouter({
   router.use('/schedule', createScheduleRouter(scheduleService));
   router.use('/pricing', createPricingRouter(pricingService));
   router.use('/fields', createFieldRouter(fieldService));
+  router.use('/services', createServiceRouter(serviceService));
   router.use('/owner', createStatsRouter(statsService));
 
   // Tuyến quản trị chủ sân: chỉ OWNER

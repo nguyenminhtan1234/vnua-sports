@@ -73,7 +73,7 @@ export function createStatsService({
 
     const bookingsParams = [from, to];
     let bookingsSql = `
-      SELECT id, field_id, booking_date, start_hour, minutes, status
+      SELECT id, field_id, booking_date, start_hour, minutes, status, total
       FROM bookings
       WHERE booking_date >= @p1 AND booking_date <= @p2
     `;
@@ -107,7 +107,13 @@ export function createStatsService({
     let totalRevenue = 0;
     let totalSlotsBooked = 0;
 
-    const confirmedStatuses = new Set(['CONFIRMED', 'IN_USE', 'COMPLETED', 'PENDING_CONFIRMATION']);
+    const confirmedStatuses = new Set([
+      'CONFIRMED',
+      'IN_USE',
+      'COMPLETED',
+      'PENDING_CONFIRMATION',
+      'PENDING_PAYMENT',
+    ]);
     const cancelledStatuses = new Set(['CANCELLED', 'EXPIRED']);
 
     for (const b of bookings) {
@@ -121,7 +127,11 @@ export function createStatsService({
       if (confirmedStatuses.has(status)) {
         byStatus.confirmed += 1;
         totalSlotsBooked += slots;
-        const rev = await estimateBookingRevenue(b, pricingService);
+        const hasPersistedTotal =
+          b.total !== null && b.total !== undefined && Number.isFinite(Number(b.total));
+        const rev = hasPersistedTotal
+          ? Number(b.total)
+          : await estimateBookingRevenue(b, pricingService);
         totalRevenue += rev;
         if (entry) {
           entry.confirmedBookings += 1;

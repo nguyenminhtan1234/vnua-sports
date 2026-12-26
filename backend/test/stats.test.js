@@ -27,7 +27,7 @@ function createStatsMockDb() {
       if (norm.startsWith('SELECT id, name, type, status FROM fields ORDER BY id ASC')) {
         return { rows: fields };
       }
-      if (norm.startsWith('SELECT id, field_id, booking_date, start_hour, minutes, status FROM bookings')) {
+      if (norm.startsWith('SELECT id, field_id, booking_date, start_hour, minutes,')) {
         const [from, to, fieldId] = params;
         const rows = bookings.filter((b) => {
           const inDate = b.booking_date >= from && b.booking_date <= to;

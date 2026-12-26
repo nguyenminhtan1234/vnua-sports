@@ -202,9 +202,11 @@ export function normalizeSlotWindow({ hour, minutes, timeSlotIds }, { allowShort
 }
 
 /**
- * Chuẩn hóa danh sách dịch vụ đi kèm đặt trước. Tuyệt đối KHÔNG tin giá/tên do client gửi lên.
+ * Chuẩn hóa danh sách dịch vụ đi kèm. Tuyệt đối KHÔNG tin giá/tên do client gửi lên.
+ * Gộp các phần tử trùng serviceId TRƯỚC khi kiểm tra tổng số lượng nằm trong 1..99
+ * (đảm bảo khớp ràng buộc CK_booking_extras_quantity).
  */
-function resolveExtras(extrasInput, servicesCatalog) {
+export function resolveExtras(extrasInput, servicesCatalog, { allowZero = false } = {}) {
   if (!Array.isArray(extrasInput) || extrasInput.length === 0) {
     return [];
   }
@@ -219,29 +221,117 @@ function resolveExtras(extrasInput, servicesCatalog) {
     if (!Number.isInteger(serviceId) || serviceId <= 0) {
       throw new AppError(400, 'serviceId trong extras không hợp lệ');
     }
-    if (!Number.isInteger(count) || count < 1 || count > 99) {
-      throw new AppError(400, 'Số lượng dịch vụ phải là số nguyên từ 1 đến 99');
+    if (!Number.isInteger(count) || count < (allowZero ? 0 : 1) || count > 99) {
+      throw new AppError(
+        400,
+        allowZero
+          ? 'Số lượng dịch vụ phải là số nguyên từ 0 đến 99'
+          : 'Số lượng dịch vụ phải là số nguyên từ 1 đến 99'
+      );
+    }
+
+    if (count === 0 && allowZero) {
+      continue;
     }
 
     const service = catalogById.get(serviceId);
     if (!service) {
       throw new AppError(404, `Không tìm thấy dịch vụ với id=${serviceId}`);
     }
+    const isActive = service.isActive ?? service.is_active ?? true;
+    if (!isActive) {
+      throw new AppError(409, `Dịch vụ đã ngừng cung cấp: ${service.name}`);
+    }
+
+    const nextCount = (aggregated.get(serviceId)?.count || 0) + count;
+    if (nextCount > 99) {
+      throw new AppError(400, 'Tổng số lượng cho mỗi dịch vụ phải là số nguyên từ 1 đến 99');
+    }
 
     aggregated.set(serviceId, {
       service,
-      count: (aggregated.get(serviceId)?.count || 0) + count,
+      count: nextCount,
     });
   }
 
-  return Array.from(aggregated.values()).map(({ service, count }) => ({
-    label: `${service.name} × ${count}`,
-    cost: Math.round(Number(service.price) * count),
-    type: 'SERVICE',
-    serviceId: Number(service.id),
-    unitPrice: Number(service.price),
-    count,
-  }));
+  return Array.from(aggregated.values()).map(({ service, count }) => {
+    const unitPrice = Number(service.price ?? service.unit_price ?? 0);
+    return {
+      label: `${service.name} × ${count}`,
+      cost: Math.round(unitPrice * count),
+      type: 'SERVICE',
+      serviceId: Number(service.id),
+      unitPrice,
+      count,
+    };
+  });
+}
+
+/**
+ * Tách các đoạn giá sân (khớp cấu trúc dbo.booking_lines) để tái sử dụng cho calculateBill và tạo đơn.
+ */
+export function buildFieldLineSegments({
+  rates,
+  date,
+  hour,
+  minutes,
+  timeSlotIds,
+  allowShortSlot = false,
+}) {
+  const validatedRates = validateFieldRates(rates);
+  const { date: normalizedDate } = parsePlayDate(date);
+  const windowInfo = normalizeSlotWindow({ hour, minutes, timeSlotIds }, { allowShortSlot });
+
+  const segments = [];
+  const appliedRateMap = new Map();
+  let cursor = windowInfo.startHour;
+
+  while (cursor < windowInfo.endHour) {
+    const from = cursor;
+    const rateIndex = getRateIndex(normalizedDate, cursor);
+    const ratePerHour = validatedRates[rateIndex];
+    const band = RATE_BANDS[rateIndex];
+
+    cursor += HOUR_STEP;
+    while (cursor < windowInfo.endHour && getRateIndex(normalizedDate, cursor) === rateIndex) {
+      cursor += HOUR_STEP;
+    }
+
+    const startSlot = Math.round((from - OPEN_HOUR) / HOUR_STEP);
+    const slotCount = Math.round((cursor - from) / HOUR_STEP);
+    const cost = Math.round((cursor - from) * ratePerHour);
+
+    segments.push({
+      startSlot,
+      slotCount,
+      rateIndex,
+      unitPrice: ratePerHour,
+      amount: cost,
+      line: {
+        label: `${formatHour(from)} – ${formatHour(cursor)}`,
+        cost,
+        type: 'FIELD',
+        rateIndex,
+        ratePerHour,
+        tier: band.tier,
+        isGoldenHour: band.isGoldenHour,
+        dayGroup: band.dayGroup,
+      },
+    });
+
+    if (!appliedRateMap.has(rateIndex)) {
+      appliedRateMap.set(rateIndex, {
+        ...band,
+        ratePerHour,
+      });
+    }
+  }
+
+  return {
+    windowInfo,
+    segments,
+    appliedRates: Array.from(appliedRateMap.values()),
+  };
 }
 
 /**
@@ -257,45 +347,16 @@ export function calculateBill({
   servicesCatalog = DEFAULT_SERVICES,
   allowShortSlot = false,
 }) {
-  const validatedRates = validateFieldRates(rates);
-  const { date: normalizedDate } = parsePlayDate(date);
-  const windowInfo = normalizeSlotWindow({ hour, minutes, timeSlotIds }, { allowShortSlot });
+  const { segments, appliedRates } = buildFieldLineSegments({
+    rates,
+    date,
+    hour,
+    minutes,
+    timeSlotIds,
+    allowShortSlot,
+  });
 
-  const lines = [];
-  const appliedRateMap = new Map();
-  let cursor = windowInfo.startHour;
-
-  while (cursor < windowInfo.endHour) {
-    const from = cursor;
-    const rateIndex = getRateIndex(normalizedDate, cursor);
-    const ratePerHour = validatedRates[rateIndex];
-    const band = RATE_BANDS[rateIndex];
-
-    cursor += HOUR_STEP;
-    while (cursor < windowInfo.endHour && getRateIndex(normalizedDate, cursor) === rateIndex) {
-      cursor += HOUR_STEP;
-    }
-
-    const cost = Math.round((cursor - from) * ratePerHour);
-    lines.push({
-      label: `${formatHour(from)} – ${formatHour(cursor)}`,
-      cost,
-      type: 'FIELD',
-      rateIndex,
-      ratePerHour,
-      tier: band.tier,
-      isGoldenHour: band.isGoldenHour,
-      dayGroup: band.dayGroup,
-    });
-
-    if (!appliedRateMap.has(rateIndex)) {
-      appliedRateMap.set(rateIndex, {
-        ...band,
-        ratePerHour,
-      });
-    }
-  }
-
+  const lines = segments.map((seg) => seg.line);
   const serviceLines = resolveExtras(extras, servicesCatalog);
   lines.push(...serviceLines);
 
@@ -309,7 +370,7 @@ export function calculateBill({
     total,
     deposit,
     remaining,
-    appliedRates: Array.from(appliedRateMap.values()),
+    appliedRates,
   };
 }
 
@@ -357,6 +418,7 @@ export function createPricingService({
 
   return {
     getFieldRates: resolveFieldRates,
+    getServices: resolveServices,
 
     getFieldRatesSync(fieldId) {
       const found = ratesStore.get(Number(fieldId));
@@ -446,6 +508,28 @@ async function readFieldRatesFromDb(fieldId, executor = null) {
   return DEFAULT_FIELD_RATES[fieldId] ? [...DEFAULT_FIELD_RATES[fieldId]] : [...DEFAULT_FIELD_RATES[1]];
 }
 
+/**
+ * Đọc toàn bộ dịch vụ từ dbo.services (kể cả is_active = 0) để resolveExtras phân biệt
+ * chính xác dịch vụ không tồn tại (404) vs ngừng cung cấp (409).
+ */
+async function readServicesFromDb(executor = null) {
+  const exec = (text, params) =>
+    typeof executor?.query === 'function' ? executor.query(text, params) : defaultQuery(text, params, executor);
+
+  const res = await exec(
+    'SELECT id, name, unit_price, is_active FROM dbo.services ORDER BY id ASC',
+    []
+  );
+
+  return (res.rows || []).map((row) => ({
+    id: Number(row.id),
+    name: row.name,
+    price: Number(row.unit_price),
+    isActive: Boolean(row.is_active),
+  }));
+}
+
 export const pricingService = createPricingService({
   getFieldRates: readFieldRatesFromDb,
+  getServices: readServicesFromDb,
 });

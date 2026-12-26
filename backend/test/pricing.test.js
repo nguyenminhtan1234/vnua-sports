@@ -15,10 +15,17 @@ import {
 process.env.JWT_SECRET = 'test_jwt_secret_vnua_sports_pricing';
 
 function createMockTxFactory() {
-  const fields = [{ id: 1, status: 'AVAILABLE' }, { id: 2, status: 'AVAILABLE' }];
+  const fields = [
+    { id: 1, name: 'Sân 7 người - A1', status: 'AVAILABLE' },
+    { id: 2, name: 'Sân 5 người - B1', status: 'AVAILABLE' },
+  ];
   const bookings = [];
+  const bookingLines = [];
+  const bookingExtras = [];
   const bookingSlots = [];
   let nextBookingId = 1;
+  let nextLineId = 1;
+  let nextExtraId = 1;
   let nextSlotId = 1;
 
   return async function createTx() {
@@ -29,7 +36,10 @@ function createMockTxFactory() {
       release() {},
       async query(sql, params = []) {
         const norm = sql.replace(/\s+/g, ' ').trim();
-        if (norm.startsWith('SELECT id, status FROM fields WITH (UPDLOCK, ROWLOCK) WHERE id = @p1')) {
+        if (
+          norm.startsWith('SELECT id, name, status FROM fields WITH (UPDLOCK, ROWLOCK) WHERE id = @p1') ||
+          norm.startsWith('SELECT id, status FROM fields WITH (UPDLOCK, ROWLOCK) WHERE id = @p1')
+        ) {
           return { rows: fields.filter((f) => f.id === params[0]) };
         }
         if (norm.startsWith('SELECT bs.id, bs.slot_index, bs.status, b.id AS booking_id, b.hold_expires_at FROM booking_slots bs')) {
@@ -44,7 +54,10 @@ function createMockTxFactory() {
           };
         }
         if (norm.startsWith('INSERT INTO bookings')) {
-          const [code, userId, fieldId, bookingDate, startHour, minutes, status, paymentMethod, holdExpiresAt] = params;
+          const [
+            code, userId, fieldId, bookingDate, startHour, minutes, status, paymentMethod,
+            holdExpiresAt, contactName, contactPhone, contactEmail, originalTotal, deposit, total, paid,
+          ] = params;
           const booking = {
             id: nextBookingId++,
             code,
@@ -56,16 +69,70 @@ function createMockTxFactory() {
             status,
             payment_method: paymentMethod,
             hold_expires_at: holdExpiresAt,
+            cancel_reason: null,
+            contact_name: contactName,
+            contact_phone: contactPhone,
+            contact_email: contactEmail,
+            original_total: originalTotal,
+            deposit,
+            total,
+            paid,
+            checked_in_at: null,
+            checked_out_at: null,
             created_at: new Date(),
+            updated_at: new Date(),
           };
           bookings.push(booking);
           return { rows: [booking] };
+        }
+        if (norm.startsWith('INSERT INTO dbo.booking_lines')) {
+          const [bookingId, startSlot, slotCount, rateIndex, unitPrice, amount] = params;
+          const line = {
+            id: nextLineId++,
+            booking_id: bookingId,
+            start_slot: startSlot,
+            slot_count: slotCount,
+            rate_index: rateIndex,
+            unit_price: unitPrice,
+            amount,
+          };
+          bookingLines.push(line);
+          return { rows: [line] };
+        }
+        if (norm.startsWith('INSERT INTO dbo.booking_extras')) {
+          const [bookingId, serviceId, nameSnapshot, unitPrice, quantity] = params;
+          const extra = {
+            id: nextExtraId++,
+            booking_id: bookingId,
+            service_id: serviceId,
+            name_snapshot: nameSnapshot,
+            unit_price: unitPrice,
+            quantity,
+            phase: 'PREORDER',
+          };
+          bookingExtras.push(extra);
+          return { rows: [extra] };
         }
         if (norm.startsWith('INSERT INTO booking_slots')) {
           const [bookingId, fieldId, bookingDate, slotIndex, status, activeSlotKey] = params;
           const slot = { id: nextSlotId++, booking_id: bookingId, field_id: fieldId, booking_date: bookingDate, slot_index: slotIndex, status, active_slot_key: activeSlotKey };
           bookingSlots.push(slot);
           return { rows: [slot] };
+        }
+        if (norm.startsWith('SELECT id, field_id, user_id FROM bookings WHERE code = @p1')) {
+          return { rows: bookings.filter((b) => b.code === params[0]).map((b) => ({ id: b.id, field_id: b.field_id, user_id: b.user_id })) };
+        }
+        if (norm.includes('FROM bookings b') && norm.includes('WHERE b.code = @p1')) {
+          const found = bookings.find((b) => b.code === params[0]);
+          if (!found) return { rows: [] };
+          const f = fields.find((fl) => fl.id === found.field_id);
+          return { rows: [{ ...found, field_name: f?.name ?? null }] };
+        }
+        if (norm.startsWith('SELECT id, booking_id, start_slot, slot_count, rate_index, unit_price, amount FROM dbo.booking_lines')) {
+          return { rows: bookingLines.filter((l) => l.booking_id === params[0]).sort((a, b) => a.start_slot - b.start_slot) };
+        }
+        if (norm.startsWith('SELECT id, booking_id, service_id, name_snapshot, unit_price, quantity, phase FROM dbo.booking_extras')) {
+          return { rows: bookingExtras.filter((e) => e.booking_id === params[0]) };
         }
         throw new Error(`Unsupported SQL in mock: ${norm}`);
       },
@@ -209,6 +276,8 @@ describe('Pricing API consistency, snapshot immutability & anti-tampering', () =
         date: '2026-12-22',
         hour: 17.5,
         minutes: 90,
+        contactName: 'Nguyễn Minh Anh',
+        contactPhone: '0900000000',
         extras: [{ serviceId: 1, count: 2 }, { serviceId: 3, count: 1 }],
         paymentMethod: 'QR_TRANSFER',
         total: 1000,
@@ -217,7 +286,7 @@ describe('Pricing API consistency, snapshot immutability & anti-tampering', () =
     });
     const createBody = await createRes.json();
     assert.equal(createRes.status, 201);
-    assert.deepEqual(createBody.data.bill, quoteBody.data.bill);
+    assert.deepEqual(createBody.data.bill, { ...quoteBody.data.bill, remaining: 465000 });
 
     // Owner updates field rates AFTER booking is created
     pricingService.setFieldRates(1, [500000, 600000, 700000, 600000, 700000, 800000]);
@@ -228,7 +297,7 @@ describe('Pricing API consistency, snapshot immutability & anti-tampering', () =
     });
     const getBody = await getRes.json();
     assert.equal(getRes.status, 200);
-    assert.deepEqual(getBody.data.bill, quoteBody.data.bill);
+    assert.deepEqual(getBody.data.bill, createBody.data.bill);
     assert.equal(getBody.data.total, 465000);
     assert.equal(getBody.data.deposit, 139500);
 

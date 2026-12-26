@@ -55,6 +55,7 @@ export function createApp({
   pricingService,
   statsService,
   fieldService,
+  serviceService,
   healthCheck,
 } = {}) {
   const app = express();
@@ -80,7 +81,7 @@ export function createApp({
   );
   app.use(express.json());
 
-  app.use('/api', createApiRouter({ authService, bookingService, scheduleService, pricingService, statsService, fieldService, healthCheck }));
+  app.use('/api', createApiRouter({ authService, bookingService, scheduleService, pricingService, statsService, fieldService, serviceService, healthCheck }));
 
   // Phục vụ trực tiếp Frontend trên cùng 1 cổng khi chạy Express đơn lẻ (go-live 1 tiến trình).
   const serveStatic = process.env.SERVE_FRONTEND !== 'false';
