@@ -31,10 +31,20 @@ export function createFieldController(fieldService = defaultFieldService) {
     }
   }
 
+  async function updateFieldRates(req, res, next) {
+    try {
+      const updatedField = await fieldService.updateFieldRates(req.params.id, req.body?.rates);
+      return sendSuccess(res, 200, 'Cập nhật bảng giá sân thành công', updatedField);
+    } catch (err) {
+      return next(err);
+    }
+  }
+
   return {
     listFields,
     updateField,
     toggleMaintenance,
+    updateFieldRates,
   };
 }
 

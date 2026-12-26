@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
 import { createApp } from '../src/app.js';
 import { createFieldService } from '../src/services/field.service.js';
+import { createPricingService } from '../src/services/pricing.service.js';
+import { createBookingService } from '../src/services/booking.service.js';
 
 process.env.JWT_SECRET = 'test_jwt_secret_vnua_sports';
 
@@ -25,8 +27,9 @@ function createFieldsMockDb() {
       updated_at: new Date(),
     },
   ];
+  const fieldRates = [];
 
-  return {
+  const db = {
     async query(sql, params = []) {
       const norm = sql.replace(/\s+/g, ' ').trim();
 
@@ -40,6 +43,43 @@ function createFieldsMockDb() {
 
       if (norm.startsWith('SELECT id, name, type, status, created_at, updated_at FROM fields WHERE id = @p1')) {
         return { rows: fields.filter((f) => f.id === params[0]) };
+      }
+
+      if (norm.startsWith('SELECT id FROM fields WHERE id = @p1')) {
+        return { rows: fields.filter((f) => f.id === params[0]).map((f) => ({ id: f.id })) };
+      }
+
+      if (norm.startsWith('SELECT field_id, rate_index, price_per_hour FROM dbo.field_rates WHERE field_id = @p1')) {
+        return {
+          rows: fieldRates
+            .filter((r) => r.field_id === params[0])
+            .sort((a, b) => a.rate_index - b.rate_index),
+        };
+      }
+
+      if (norm.startsWith('SELECT field_id, rate_index, price_per_hour FROM dbo.field_rates ORDER BY')) {
+        return {
+          rows: [...fieldRates].sort((a, b) => a.field_id - b.field_id || a.rate_index - b.rate_index),
+        };
+      }
+
+      if (norm.startsWith('SELECT rate_index, price_per_hour FROM dbo.field_rates WHERE field_id = @p1')) {
+        return {
+          rows: fieldRates
+            .filter((r) => r.field_id === params[0])
+            .sort((a, b) => a.rate_index - b.rate_index),
+        };
+      }
+
+      if (norm.startsWith('UPDATE dbo.field_rates SET price_per_hour = @p3')) {
+        const [fieldId, rateIndex, pricePerHour] = params;
+        const found = fieldRates.find((r) => r.field_id === fieldId && r.rate_index === rateIndex);
+        if (found) {
+          found.price_per_hour = pricePerHour;
+        } else {
+          fieldRates.push({ field_id: fieldId, rate_index: rateIndex, price_per_hour: pricePerHour });
+        }
+        return { rows: [] };
       }
 
       if (norm.startsWith('UPDATE fields SET name = @p2')) {
@@ -56,6 +96,16 @@ function createFieldsMockDb() {
       throw new Error(`Unsupported SQL in fields mock: ${norm}`);
     },
   };
+
+  const txFactory = async () => ({
+    async begin() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    query: db.query,
+  });
+
+  return { db, txFactory };
 }
 
 describe('Field listing, updates and access control', () => {
@@ -65,8 +115,21 @@ describe('Field listing, updates and access control', () => {
   let customerToken;
 
   before(async () => {
-    const fieldService = createFieldService(createFieldsMockDb());
-    const app = createApp({ fieldService });
+    const { db, txFactory } = createFieldsMockDb();
+    const fieldService = createFieldService(db, txFactory);
+    const pricingService = createPricingService({
+      getFieldRates: async (fieldId) => {
+        const res = await db.query(
+          'SELECT rate_index, price_per_hour FROM dbo.field_rates WHERE field_id = @p1 ORDER BY rate_index ASC',
+          [fieldId]
+        );
+        if (res.rows.length === 6) return res.rows.map((r) => r.price_per_hour);
+        const f = await db.query('SELECT id FROM fields WHERE id = @p1', [fieldId]);
+        return f.rows.length ? [200000, 250000, 300000, 250000, 300000, 400000] : null;
+      },
+    });
+    const bookingService = createBookingService(undefined, { pricingService });
+    const app = createApp({ fieldService, pricingService, bookingService });
 
     ownerToken = jwt.sign({ sub: 1, email: 'owner@vnuasports.vn', role: 'OWNER' }, process.env.JWT_SECRET);
     customerToken = jwt.sign({ sub: 3, email: 'sv@vnua.edu.vn', role: 'CUSTOMER' }, process.env.JWT_SECRET);
@@ -138,5 +201,57 @@ describe('Field listing, updates and access control', () => {
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.data.maintenance, true);
+  });
+
+  it('validates RBAC and payload for PUT /fields/:id/rates and updates quote prices immediately', async () => {
+    const validRates = [220000, 270000, 320000, 270000, 320000, 420000];
+    const putRates = (id, rates, token = ownerToken) => {
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      return fetch(`${baseUrl}/fields/${id}/rates`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ rates }),
+      });
+    };
+
+    assert.equal((await putRates(1, validRates, null)).status, 401);
+    assert.equal((await putRates(1, validRates, customerToken)).status, 403);
+    assert.equal((await putRates('abc', validRates)).status, 400);
+    assert.equal((await putRates(9999, validRates)).status, 404);
+    assert.equal((await putRates(1, [200000, 250000])).status, 422);
+    assert.equal((await putRates(1, [200500, 250000, 300000, 250000, 300000, 400000])).status, 422);
+
+    // Quote trước khi đổi giá (T2 10:00-11:00 = rateIndex 0 -> 200.000đ)
+    const quoteBeforeRes = await fetch(`${baseUrl}/bookings/quote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fieldId: 1, date: '2026-12-21', hour: 10, minutes: 60 }),
+    });
+    assert.equal(quoteBeforeRes.status, 200);
+    const quoteBefore = await quoteBeforeRes.json();
+    assert.equal(quoteBefore.data.bill.total, 200000);
+
+    // OWNER cập nhật bảng giá mới
+    const updateRes = await putRates(1, validRates);
+    assert.equal(updateRes.status, 200);
+    const updateBody = await updateRes.json();
+    assert.deepEqual(updateBody.data.rates, validRates);
+
+    // GET /api/fields trả về đúng mảng rates mới
+    const listRes = await fetch(`${baseUrl}/fields`);
+    const listBody = await listRes.json();
+    assert.deepEqual(listBody.data[0].rates, validRates);
+
+    // Quote sau khi đổi giá phản ánh giá mới (220.000đ), snapshot trước đó không bị ảnh hưởng
+    const quoteAfterRes = await fetch(`${baseUrl}/bookings/quote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fieldId: 1, date: '2026-12-21', hour: 10, minutes: 60 }),
+    });
+    assert.equal(quoteAfterRes.status, 200);
+    const quoteAfter = await quoteAfterRes.json();
+    assert.equal(quoteAfter.data.bill.total, 220000);
+    assert.equal(quoteBefore.data.bill.total, 200000);
   });
 });

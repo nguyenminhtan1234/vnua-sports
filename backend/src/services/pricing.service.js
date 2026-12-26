@@ -1,3 +1,4 @@
+import { query as defaultQuery } from '../config/db.js';
 import { AppError } from '../utils/apiResponse.js';
 
 export const OPEN_HOUR = 6;
@@ -416,4 +417,35 @@ export function createPricingService({
   };
 }
 
-export const pricingService = createPricingService();
+async function readFieldRatesFromDb(fieldId, executor = null) {
+  const exec = (text, params) =>
+    typeof executor?.query === 'function' ? executor.query(text, params) : defaultQuery(text, params, executor);
+
+  const ratesRes = await exec(
+    'SELECT rate_index, price_per_hour FROM dbo.field_rates WHERE field_id = @p1 ORDER BY rate_index ASC',
+    [fieldId]
+  );
+
+  const arr = Array(6).fill(null);
+  for (const row of ratesRes.rows || []) {
+    const idx = Number(row.rate_index);
+    if (idx >= 0 && idx < 6) {
+      arr[idx] = Number(row.price_per_hour);
+    }
+  }
+
+  if (arr.every((v) => Number.isInteger(v) && v > 0)) {
+    return arr;
+  }
+
+  const fieldRes = await exec('SELECT id FROM fields WHERE id = @p1', [fieldId]);
+  if (!fieldRes.rows || fieldRes.rows.length === 0) {
+    return null;
+  }
+
+  return DEFAULT_FIELD_RATES[fieldId] ? [...DEFAULT_FIELD_RATES[fieldId]] : [...DEFAULT_FIELD_RATES[1]];
+}
+
+export const pricingService = createPricingService({
+  getFieldRates: readFieldRatesFromDb,
+});

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
 import { createApp } from '../src/app.js';
 import { createStatsService } from '../src/services/stats.service.js';
+import { createPricingService } from '../src/services/pricing.service.js';
 
 process.env.JWT_SECRET = 'test_jwt_secret_vnua_sports';
 
@@ -47,7 +48,7 @@ describe('Owner Stats API & RBAC', () => {
   let customerToken;
 
   before(async () => {
-    const statsService = createStatsService({ db: createStatsMockDb() });
+    const statsService = createStatsService({ db: createStatsMockDb(), pricingService: createPricingService() });
     const app = createApp({ statsService });
 
     ownerToken = jwt.sign({ sub: 1, email: 'owner@vnuasports.vn', role: 'OWNER' }, process.env.JWT_SECRET);

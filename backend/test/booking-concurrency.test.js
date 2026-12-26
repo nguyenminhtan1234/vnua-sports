@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
 import { createApp } from '../src/app.js';
 import { createBookingService } from '../src/services/booking.service.js';
+import { createPricingService } from '../src/services/pricing.service.js';
 
 process.env.JWT_SECRET = 'test_jwt_secret_vnua_sports';
 
@@ -148,7 +149,7 @@ describe('Booking Concurrency & Hold Lock (SQL Server)', () => {
 
   before(async () => {
     const txFactory = createConcurrentSqlServerTxFactory();
-    const bookingService = createBookingService(txFactory);
+    const bookingService = createBookingService(txFactory, { pricingService: createPricingService() });
     const app = createApp({ bookingService });
 
     token = jwt.sign({ sub: 3, email: 'sv@vnua.edu.vn', role: 'CUSTOMER' }, process.env.JWT_SECRET, {
