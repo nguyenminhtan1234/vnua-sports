@@ -177,7 +177,6 @@ function showLayout()
                     và cộng đồng Học viện Nông nghiệp Việt Nam.
                 </p>
             </div>
-            <a href="${pages}auth.html#login">Giao diện quản lý</a>
             <small>© VNUA Sports. Học viện Nông nghiệp Việt Nam.</small>
         </div>`;
 

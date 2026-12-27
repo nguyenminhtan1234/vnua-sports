@@ -9,7 +9,6 @@ const timeInput = document.querySelector('select[name="hour"]');
 const filters = document.querySelectorAll('.filters button');
 const cards = byId('cards');
 let playerFilter = 0;
-const favorites = new Set();
 
 function initSearch()
 {
@@ -47,16 +46,6 @@ function fieldCard(field, date, hour)
                     </div>
                 </div>
             </a>
-            <button
-                class="heart"
-                data-id="${field.id}"
-                aria-label="Yêu thích ${safe(field.name)}"
-                aria-pressed="${favorites.has(field.id)}"
-            >
-                <svg viewBox="0 0 24 24">
-                    <path d="M12 21 3 12C-3 5 7-2 12 5c5-7 15 0 9 7Z"/>
-                </svg>
-            </button>
         </article>`;
 }
 
@@ -91,16 +80,6 @@ function showFields()
         '<p>Chưa có sân phù hợp với bộ lọc này.</p>';
 }
 
-function toggleFavorite(event)
-{
-    const button = event.target.closest('.heart');
-    if (!button) return;
-    const id = Number(button.dataset.id);
-    if (favorites.has(id)) favorites.delete(id);
-    else favorites.add(id);
-    button.setAttribute('aria-pressed', favorites.has(id));
-}
-
 function filterFields(event)
 {
     playerFilter = Number(event.currentTarget.dataset.size);
@@ -117,7 +96,6 @@ initPage(function initHome()
             'Chọn sân theo số người và xem giá áp dụng tại giờ bắt đầu.';
     }
     for (const button of filters) button.onclick = filterFields;
-    cards.onclick = toggleFavorite;
     initSearch();
     showFields();
 });

@@ -10,7 +10,7 @@ Mỗi trang HTML nạp một file JavaScript bằng `type="module"`. Các file k
 |---|---|
 | `common.js` | Kết nối API, phiên đăng nhập, đăng ký, phân quyền, thanh điều hướng và các hàm dùng chung |
 | `data.js` | `initPage` nạp dữ liệu theo trang. `getSchedule` đọc lịch. `orderApi` xem hoặc cập nhật một đơn. |
-| `home.js` | Tìm và lọc sân, chọn thời lượng, đánh dấu yêu thích |
+| `home.js` | Tìm và lọc sân, chọn thời lượng |
 | `schedule.js` | `loadSchedule` làm mới lịch, `selectSlot` chọn giờ liên tục, xem bảng giá |
 | `billing.js` | Dịch vụ, báo giá, hóa đơn và lịch sử thanh toán |
 | `booking.js` | Chi tiết sân → thông tin liên hệ → `placeOrder` gửi đơn → xem phiếu và mô phỏng QR |
