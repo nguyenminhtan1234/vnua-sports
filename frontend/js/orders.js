@@ -1,13 +1,13 @@
-import { page, safe, isManager } from './common.js';
+import { byId, page, safe, isManager, addButton } from './common.js';
 import {
     orderTime, orderStatus, startTime, isExpired, isOverdue, bookings, fields, services, dateKey, vietnamNow, money,
-    fetchOrder, readOrders, updateBooking, live, saveBookings, startPage
+    endTime, showTime, dateTime, orderApi, loadOrders, live, saveBookings, initPage
 } from './data.js';
-import { extraTotal, billDetails, setupServices, servicePayload, paymentLabel, orderInfo } from './billing.js';
+import { extraTotal, billDetails, initServices, serviceItems, paymentLabel, orderInfo } from './billing.js';
 
-const filter = document.querySelector('#filter');
-const list = document.querySelector('#list');
-const details = document.querySelector('#details');
+const filter = byId('filter');
+const list = byId('list');
+const details = byId('details');
 
 function orderGroup(order)
 {
@@ -15,11 +15,11 @@ function orderGroup(order)
     if (order.status === 'COMPLETED') return 'history';
     if (order.status === 'IN_USE') return 'playing';
     if (order.status === 'PENDING_PAYMENT') return 'checkout';
-    const end = startTime(order.date, order.hour + order.minutes / 60);
+    const end = endTime(order);
     return isExpired(order) || end <= new Date() ? 'history' : 'next';
 }
 
-const search = document.querySelector('#orderSearch');
+const search = byId('orderSearch');
 const localDesk = () => page === 'admin' && !live.orders;
 let onOrderChange;
 let orderVersion = 0;
@@ -50,7 +50,7 @@ function orderRow({ order, group })
         {
             if (live.orders)
             {
-                const latest = await fetchOrder(order.code);
+                const latest = await orderApi(order.code);
                 if (version !== orderVersion || !bookings.includes(order)) return;
                 Object.assign(order, latest);
             }
@@ -60,7 +60,7 @@ function orderRow({ order, group })
         }
         catch (error)
         {
-            document.querySelector('#orderScope').textContent = error.status ? error.message :
+            byId('orderScope').textContent = error.status ? error.message :
                 'Chưa tải được phiếu mới nhất. Vui lòng thử lại.';
         }
         finally { button.disabled = false; }
@@ -92,16 +92,18 @@ function showOrders()
 
 function orderScope()
 {
-    if (live.orders) return 'Dữ liệu từ máy chủ.';
-    if (localDesk()) return 'Sổ quầy trong phiên. Các thay đổi chỉ nằm trong tab này, chưa đồng bộ máy chủ.';
-    return 'Để thay đổi hoặc hủy lịch, vui lòng liên hệ quầy.';
+    if (live.orders) return '';
+    const message = localDesk()
+        ? 'Sổ quầy trong phiên. Các thay đổi chỉ nằm trong tab này, chưa đồng bộ máy chủ.'
+        : 'Để thay đổi hoặc hủy lịch, vui lòng liên hệ quầy.';
+    return `<p class="scope">${message}</p>`;
 }
 
 function showOrder(order)
 {
     const expiry = order.status === 'TEMP_LOCKED' && !isExpired(order) && order.holdExpiresAt
-        ? '<p>Hạn giữ chỗ ' + new Date(order.holdExpiresAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) + '</p>' : '';
-    const info = document.querySelector('#info');
+        ? '<p>Hạn giữ chỗ ' + dateTime(order.holdExpiresAt) + '</p>' : '';
+    const info = byId('info');
     info.innerHTML = `
         <small>${safe(order.code)} · ${safe(orderStatus(order))}</small>
         <h3>${safe(order.fieldName)}</h3>
@@ -111,51 +113,65 @@ function showOrder(order)
         <h3>${live.orders ? 'Hóa đơn' : 'Chi phí dự kiến'}</h3>
         ${orderInfo(order)}
         ${billDetails(order.bill, order)}
-        <p class="scope">${orderScope()}</p>
+        ${orderScope()}
         <div id="commands" class="tools"></div>
         <p id="orderMessage" role="status"></p>`;
     const commands = info.querySelector('#commands');
-    showCommands(order, commands);
+    showActions(order, commands);
     details.dataset.code = order.code;
     if (!details.open) details.showModal();
 }
 
-function addButton(container, label, action, secondary = false)
+// Kiểm tra trước khi hiện nút nhận sân. Máy chủ vẫn kiểm tra lại khi bấm.
+function checkInLabel(order, now)
 {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = secondary ? 'outline' : 'button';
-    button.textContent = label;
-    button.onclick = action;
-    container.append(button);
+    if (order.date !== dateKey(vietnamNow()) || endTime(order) <= now) return '';
+    if (fields.find(field => field.id === order.fieldId)?.maintenance)
+    {
+        byId('orderMessage').textContent = 'Cần mở lại sân đang bảo trì trước khi nhận khách.';
+        return '';
+    }
+    const occupied = bookings.some(other => {
+        if (other.fieldId !== order.fieldId || other.code === order.code) return false;
+        if (other.status === 'IN_USE') return true;
+        if (other.status === 'CANCELLED' || isExpired(other)) return false;
+        return other.date === order.date && other.hour < order.hour && endTime(other) > now;
+    });
+    if (occupied)
+    {
+        byId('orderMessage').textContent = 'Sân đang được sử dụng hoặc có khung giờ khác trước giờ đặt.';
+        return '';
+    }
+    if (now >= startTime(order.date, order.hour)) return 'Nhận sân';
+    return 'Nhận sân sớm (giờ đặt ' + showTime(order.hour) + ')';
 }
 
-function showCommands(order, commands)
+function showActions(order, commands)
 {
     if (isExpired(order) || ['COMPLETED', 'CANCELLED'].includes(order.status)) return;
     const paid = order.paid || 0;
     const start = startTime(order.date, order.hour);
-    const end = startTime(order.date, order.hour + order.minutes / 60);
+    const end = endTime(order);
     const now = new Date();
     const beforePlay = ['PENDING_CONFIRMATION', 'TEMP_LOCKED', 'CONFIRMED'].includes(order.status);
 
-    function command(label, action, body, method)
+    function command(label, action, body)
     {
-        addButton(commands, label, () => changeOrder(order, commands, action, label, body, method));
+        addButton(commands, label, () => changeOrder(order, commands, action, label, body), 'button');
     }
 
     if (live.orders && beforePlay && paid < order.bill.total)
     {
         if (page === 'admin' || (!paid && start > now))
-            addButton(commands, 'Hủy lịch', () => cancelOrder(order, commands), true);
+            addButton(commands, 'Hủy lịch', () => cancelOrder(order, commands));
         else if (paid && start > now)
-            document.querySelector('#orderMessage').textContent = 'Đơn đã cọc. Vui lòng liên hệ quản lý để hủy và đối chiếu tiền cọc.';
+            byId('orderMessage').textContent = 'Đơn đã cọc. Vui lòng liên hệ quản lý để hủy và đối chiếu tiền cọc.';
     }
     if (live.orders && order.status === 'TEMP_LOCKED')
     {
-        addButton(commands, 'Xem QR mô phỏng', () => {
+        addButton(commands, 'Xem mã QR', () => {
             location.href = 'payment.html?code=' + encodeURIComponent(order.code);
-        });
+        }, 'button');
     }
     if (!isManager || page !== 'admin') return;
 
@@ -167,32 +183,19 @@ function showCommands(order, commands)
     {
         command('Nhận cọc tại sân ' + money(order.bill.deposit - paid), 'deposit', { paymentMethod: 'AT_FIELD' });
     }
-    if (order.status === 'CONFIRMED' && paid >= order.bill.deposit && order.date === dateKey(vietnamNow()) && end > now)
+    if (order.status === 'CONFIRMED' && paid >= order.bill.deposit)
     {
-        const maintenance = fields.find(field => field.id === order.fieldId)?.maintenance;
-        const occupied = bookings.some(item => item.fieldId === order.fieldId && item.code !== order.code &&
-            (item.status === 'IN_USE' || (item.date === order.date && !isExpired(item) && item.status !== 'CANCELLED' &&
-                item.hour < order.hour && startTime(item.date, item.hour + item.minutes / 60) > now)));
-        if (maintenance || occupied)
-        {
-            document.querySelector('#orderMessage').textContent = maintenance
-                ? 'Cần mở lại sân đang bảo trì trước khi nhận khách.'
-                : 'Sân đang được sử dụng hoặc có khung giờ khác trước giờ đặt.';
-        }
-        else
-        {
-            const time = start.toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
-            command(now < start ? 'Nhận sân sớm (giờ đặt ' + time + ')' : 'Nhận sân', 'check-in');
-        }
+        const label = checkInLabel(order, now);
+        if (label) command(label, 'check-in');
     }
     if (order.status === 'IN_USE')
     {
         if (services.length && (live.services || localDesk()))
         {
-            addButton(commands, 'Dịch vụ phát sinh', () => editExtras(order, commands), true);
+            addButton(commands, 'Dịch vụ phát sinh', () => editExtras(order, commands));
         }
         if (isOverdue(order))
-            document.querySelector('#orderMessage').textContent =
+            byId('orderMessage').textContent =
                 'Đã quá giờ thuê. Kiểm tra sân và ghi nhận trả sân trước khi nhận khách tiếp theo.';
         command('Trả sân', 'check-out');
     }
@@ -214,7 +217,7 @@ function cancelOrder(order, commands)
         <p>Hủy lịch${refund}. Hệ thống không chuyển tiền thật.</p>
         <button class="button">Xác nhận hủy lịch</button>`;
     commands.replaceChildren(form);
-    addButton(commands, 'Quay lại', () => showOrder(order), true);
+    addButton(commands, 'Quay lại', () => showOrder(order));
     form.onsubmit = event => {
         event.preventDefault();
         const reason = form.elements.reason.value.trim();
@@ -228,7 +231,7 @@ function editExtras(order, commands)
     if (live.services && order.bill.added?.some(item =>
         !services.some(service => service.id === item.serviceId && service.isActive)))
     {
-        document.querySelector('#orderMessage').textContent =
+        byId('orderMessage').textContent =
             'Phiếu có dịch vụ đã ngừng cung cấp. Hãy mở lại dịch vụ trước khi sửa để giữ nguyên hóa đơn.';
         return;
     }
@@ -241,16 +244,16 @@ function editExtras(order, commands)
     const original = order.bill.total - extraTotal(order.bill.added);
     const balance = form.querySelector('.balance');
     let items = [];
-    setupServices(form.querySelector('.services'), order.bill.added || [], selected => {
+    initServices(form.querySelector('.services'), order.bill.added || [], selected => {
         items = selected;
         balance.textContent = 'Còn lại ' + money(original + extraTotal(items) - (order.paid || 0));
     });
     form.onsubmit = event => {
         event.preventDefault();
-        const data = localDesk() ? items : servicePayload(items);
+        const data = localDesk() ? items : serviceItems(items);
         changeOrder(order, commands, 'extras', 'Cập nhật dịch vụ', { items: data }, 'PUT');
     };
-    addButton(commands, 'Quay lại', () => showOrder(order), true);
+    addButton(commands, 'Quay lại', () => showOrder(order));
 }
 
 async function changeOrder(order, commands, action, label, body, method = 'PATCH')
@@ -268,18 +271,17 @@ async function changeOrder(order, commands, action, label, body, method = 'PATCH
         let updated;
         if (live.orders)
         {
-            updated = await updateBooking(order.code, action, body, method);
+            updated = await orderApi(order.code, action, body, method);
         }
         else
         {
             if (!isManager || !localDesk()) throw new Error('Chỉ quản lý được ghi sổ tại quầy.');
-            updated = recordAtDesk(order, action, body);
+            updated = saveLocalOrder(order, action, body);
             saveBookings(bookings.map(item => item === order ? updated : item));
         }
         ++orderVersion;
         Object.assign(order, updated);
         refreshOrders(order);
-        onOrderChange?.();
     }
     catch (error)
     {
@@ -288,9 +290,8 @@ async function changeOrder(order, commands, action, label, body, method = 'PATCH
         {
             try
             {
-                Object.assign(order, await fetchOrder(order.code));
+                Object.assign(order, await orderApi(order.code));
                 refreshOrders(order);
-                onOrderChange?.();
             }
             catch { /* Giữ thông báo gốc nếu chưa thể tải lại phiếu. */ }
         }
@@ -301,7 +302,7 @@ async function changeOrder(order, commands, action, label, body, method = 'PATCH
 }
 
 // Sao chép trước khi ghi sổ để đơn gốc không đổi nếu lưu thất bại.
-function recordAtDesk(order, action, body)
+function saveLocalOrder(order, action, body)
 {
     const next = structuredClone(order);
     const bill = next.bill;
@@ -327,11 +328,11 @@ function recordAtDesk(order, action, body)
     return next;
 }
 
-export function setupOrders(onChange)
+export function initOrders(onChange)
 {
     onOrderChange = onChange;
     search.oninput = showOrders;
-    document.querySelector('#orderScope').textContent = live.orders
+    byId('orderScope').textContent = live.orders
         ? 'Danh sách từ máy chủ.'
         : 'Chỉ có phiếu trong tab này. Hãy lưu mã đơn trước khi đăng xuất.';
     filter.onchange = showOrders;
@@ -346,28 +347,31 @@ export function setupOrders(onChange)
         const version = orderVersion;
         try
         {
-            const applied = await readOrders(() => orderVersion === version && !editing());
+            const applied = await loadOrders(() => orderVersion === version && !editing());
             if (!applied) return;
             showOrders();
             const current = bookings.find(row => row.code === code);
             if (current && details.open && details.dataset.code === code) showOrder(current);
             onOrderChange?.();
-            document.querySelector('#orderScope').textContent = 'Danh sách từ máy chủ.';
+            byId('orderScope').textContent = 'Danh sách từ máy chủ.';
         }
         catch
         {
-            document.querySelector('#orderScope').textContent = 'Chưa làm mới được danh sách. Đang hiển thị dữ liệu lần trước.';
+            byId('orderScope').textContent = 'Chưa làm mới được danh sách. Đang hiển thị dữ liệu lần trước.';
         }
         finally { loading = false; }
     }
     document.addEventListener('visibilitychange', reload);
-    setInterval(reload, 30000);
+    // Trang quản lý tự chọn chu kỳ theo mục đang xem.
+    if (page !== 'admin') setInterval(reload, 30000);
+    return reload;
 }
 
 export function refreshOrders(order)
 {
     showOrders();
     if (details.open && details.dataset.code === order.code) showOrder(order);
+    onOrderChange?.();
 }
 
-if (page === 'my-bookings') startPage(setupOrders, refreshOrders);
+if (page === 'my-bookings') initPage(initOrders, refreshOrders);

@@ -1,37 +1,43 @@
-import { isManager, api, readSession, saveSession, safe } from './common.js';
+import { byId, api, getRole, isManager, readSession, saveSession, safe, addButton } from './common.js';
 import {
-    fields, services, live, startPage, refreshFields, loadCalendar, vietnamNow, states, slotState, openHour, closeHour,
-    money, periods, dayTypes
+    fields, services, bookings, live, initPage, loadFields, updateFields, getSchedule,
+    vietnamNow, states, slotState, openHour, closeHour, hourStep, money, periods, dayTypes,
+    dateKey, orderTime, orderStatus
 } from './data.js';
-import { setupOrders, refreshOrders } from './orders.js';
-import { setupReports, showReport, populateFieldOptions } from './reports.js';
+import { initOrders, refreshOrders } from './orders.js';
 
-const rateField = document.querySelector('#rateField');
-const rateForm = document.querySelector('#rateForm');
-const editForm = document.querySelector('#editForm');
-const editor = document.querySelector('#editor');
-const fieldList = document.querySelector('#fieldList');
-const serviceList = document.querySelector('#serviceList');
-const tabs = Array.from(document.querySelectorAll('.tabs a'));
+// Sân bóng và dịch vụ
+const rateField = byId('rateField');
+const rateForm = byId('rateForm');
+const editForm = byId('editForm');
+const editor = byId('editor');
+const fieldList = byId('fieldList');
+const serviceList = byId('serviceList');
+const fieldScope = byId('fieldScope');
+const serviceStatus = byId('serviceStatus');
 
-function showTab()
+// Hai hộp thoại cùng kiểm tra trạng thái gửi, báo lỗi và đóng sau khi lưu.
+function openEditor(dialog, form, save)
 {
-    const current = tabs.find(tab => tab.hash === location.hash);
-    const selected = current || tabs[0];
-    for (const tab of tabs)
-    {
-        document.querySelector(tab.hash).hidden = tab !== selected;
-        tab.classList.toggle('active', tab === selected);
-    }
-    if (selected.hash === '#orders') showFieldStatus();
-    if (selected.hash === '#reports')
-    {
-        showReport();
-    }
-    window.scrollTo(0, 0);
+    const message = form.querySelector('[role="status"]');
+    const submit = form.querySelector('.button');
+    message.textContent = '';
+    form.onsubmit = async event => {
+        event.preventDefault();
+        if (submit.disabled) return;
+        submit.disabled = true;
+        try
+        {
+            await save();
+            dialog.close();
+        }
+        catch (error) { message.textContent = error.message; }
+        finally { submit.disabled = false; }
+    };
+    dialog.showModal();
 }
 
-async function toggleMaintenance(field, button)
+async function setMaintenance(field, button)
 {
     const maintenance = !field.maintenance;
     const label = maintenance ? 'Bật bảo trì' : 'Mở lại';
@@ -51,7 +57,7 @@ async function toggleMaintenance(field, button)
             holds[field.id] = maintenance;
             saveSession('vnuaMaintenance', holds);
         }
-        document.querySelector('#fieldScope').textContent = maintenance
+        fieldScope.textContent = maintenance
             ? 'Đang bảo trì ' + field.name + '. Các lịch đặt trước vẫn được giữ.'
             : 'Đã mở lại ' + field.name + '.';
         field.maintenance = maintenance;
@@ -59,7 +65,7 @@ async function toggleMaintenance(field, button)
     }
     catch (error)
     {
-        document.querySelector('#fieldScope').textContent = error.message;
+        fieldScope.textContent = error.message;
         button.disabled = false;
     }
 }
@@ -67,48 +73,23 @@ async function toggleMaintenance(field, button)
 function editField(field)
 {
     if (!isManager || !live.fields || field?.id == null) return;
-    const dialog = document.querySelector('#fieldEditor');
-    const form = document.querySelector('#fieldForm');
+    const dialog = byId('fieldEditor');
+    const form = byId('fieldForm');
     const inputs = form.elements;
-    const message = form.querySelector('[role="status"]');
     inputs.title.value = field.name || '';
     inputs.address.value = field.address || '';
     inputs.players.value = field.players || 7;
-    const submit = form.querySelector('.button');
-    submit.disabled = false;
-    message.textContent = '';
-    form.onsubmit = async event => {
-        event.preventDefault();
-        if (!live.fields || submit.disabled) return;
-        submit.disabled = true;
-        try
-        {
-            const payload = {
-                name: inputs.title.value.trim(), players: Number(inputs.players.value)
-            };
-            const result = await api('/fields/' + field.id, payload, 'PATCH');
-            await refreshFields();
-            showFields();
-            if (rateField)
-            {
-                const selectedId = rateField.value;
-                rateField.innerHTML = '';
-                for (const item of fields) rateField.add(new Option(item.name, item.id));
-                rateField.value = selectedId;
-            }
-            populateFieldOptions();
-            document.querySelector('#fieldScope').textContent =
-                result?.message || 'Cập nhật sân thành công.';
-            submit.disabled = false;
-            dialog.close();
-        }
-        catch (error)
-        {
-            message.textContent = error.message;
-            submit.disabled = false;
-        }
-    };
-    dialog.showModal();
+
+    openEditor(dialog, form, async () => {
+        const data = { name: inputs.title.value.trim(), players: Number(inputs.players.value) };
+        const result = await api('/fields/' + field.id, data, 'PATCH');
+        await loadFields();
+        showFields();
+        fillFields(rateField);
+        fillFields(reportField);
+        showRates();
+        fieldScope.textContent = result?.message || 'Cập nhật sân thành công.';
+    });
 }
 
 function fieldRow(field)
@@ -123,20 +104,10 @@ function fieldRow(field)
         <span class="badge ${field.maintenance ? 'cancelled' : ''}">
             ${field.maintenance ? 'Bảo trì' : 'Hoạt động'}
         </span>`;
-    const toggle = document.createElement('button');
-    toggle.className = 'outline';
-    toggle.textContent = field.maintenance ? 'Mở lại' : 'Bảo trì';
+    const label = field.maintenance ? 'Mở lại' : 'Bảo trì';
+    const toggle = addButton(row, label, () => setMaintenance(field, toggle));
     toggle.disabled = !live.fields && field.originalMaintenance;
-    toggle.onclick = () => toggleMaintenance(field, toggle);
-    row.append(toggle);
-    if (live.fields)
-    {
-        const edit = document.createElement('button');
-        edit.className = 'outline';
-        edit.textContent = 'Sửa sân';
-        edit.onclick = () => editField(field);
-        row.append(edit);
-    }
+    if (live.fields) addButton(row, 'Sửa sân', () => editField(field));
     return row;
 }
 
@@ -144,52 +115,43 @@ function serviceRow(service)
 {
     const row = document.createElement('article');
     row.className = 'entry';
-    row.innerHTML = `<h3>${safe(service.name)}</h3><strong>${money(service.price)}</strong>`;
-    const button = document.createElement('button');
-    button.className = 'outline';
-    button.textContent = 'Sửa';
-    button.onclick = () => editService(service);
-    row.append(button);
+    const active = service.isActive !== false;
+    const name = service.name + (active || !live.services ? '' : ' · Tạm ngừng');
+    row.innerHTML = `<h3>${safe(name)}</h3><strong>${money(service.price)}</strong>`;
+    addButton(row, 'Sửa', () => editService(service));
     if (live.services)
     {
-        const active = service.isActive !== false;
-        const toggle = document.createElement('button');
-        toggle.className = 'outline';
-        toggle.textContent = active ? 'Tạm ngừng' : 'Mở lại';
-        if (!active) row.querySelector('h3').textContent += ' · Tạm ngừng';
-        toggle.onclick = async () => {
-            if (!confirm(toggle.textContent + ' dịch vụ ' + service.name + '?')) return;
+        const label = active ? 'Tạm ngừng' : 'Mở lại';
+        addButton(row, label, async () => {
+            if (!confirm(label + ' dịch vụ ' + service.name + '?')) return;
             row.inert = true;
-            const status = document.querySelector('#serviceStatus');
             try
             {
                 await saveService(service, { isActive: !active });
-                showServices();
-                status.textContent = service.name + (service.isActive ? ' đã mở lại.' : ' đã tạm ngừng.');
+                serviceStatus.textContent = service.name + (service.isActive ? ' đã mở lại.' : ' đã tạm ngừng.');
             }
             catch (error)
             {
-                status.textContent = error.status ? error.message : 'Chưa cập nhật được dịch vụ.';
+                serviceStatus.textContent = error.status ? error.message : 'Chưa cập nhật được dịch vụ.';
                 row.inert = false;
             }
-        };
-        row.append(toggle);
+        });
     }
     return row;
 }
 
 let statusVersion = 0;
 
-async function showFieldStatus()
+async function showStatus()
 {
-    if (document.querySelector('#orders').hidden) return;
+    if (byId('orders').hidden) return;
     const version = ++statusVersion;
-    const container = document.querySelector('#fieldStatus');
+    const container = byId('fieldStatus');
     try
     {
         const now = vietnamNow();
         const hour = now.getHours() + (now.getMinutes() >= 30 ? 0.5 : 0);
-        const { slots, overdue } = await loadCalendar(now);
+        const { slots, overdue } = await getSchedule(now);
         if (version !== statusVersion) return;
         container.innerHTML = fields.map(field => {
             const state = slots.get(field.id)?.get(hour) ?? slotState.unknown;
@@ -218,21 +180,18 @@ function showServices()
     serviceList.replaceChildren(...services.map(serviceRow));
 }
 
-function setupCatalog()
+function initCatalog()
 {
-    document.querySelector('#fieldScope').textContent = live.fields
+    fieldScope.textContent = live.fields
         ? 'Thay đổi trạng thái sân được gửi đến máy chủ.'
         : 'Sân theo bản xuất. Bảo trì chỉ áp dụng trong tab này và không khóa lịch trên máy chủ.';
-    if (live.fields) document.querySelector('#rateScope').textContent = 'Đơn giá mỗi giờ theo ngày và khung giờ.';
-    if (live.services) document.querySelector('#serviceTitle').textContent = 'Danh mục dịch vụ';
+    if (live.fields) byId('rateScope').textContent = 'Đơn giá mỗi giờ theo ngày và khung giờ.';
+    if (live.services) byId('serviceTitle').textContent = 'Danh mục dịch vụ';
 
     showFields();
     showServices();
-    if (fields.length)
-    {
-        for (const field of fields) rateField.add(new Option(field.name, field.id));
-        showRates();
-    }
+    fillFields(rateField);
+    if (fields.length) showRates();
 }
 
 async function saveService(item, service)
@@ -249,52 +208,41 @@ async function saveService(item, service)
     }
     if (item) Object.assign(item, service);
     else services.push(service);
+    showServices();
 }
 
 function editService(item)
 {
     const inputs = editForm.elements;
-    document.querySelector('#editTitle').textContent = item ? 'Sửa dịch vụ' : 'Thêm dịch vụ';
+    byId('editTitle').textContent = item ? 'Sửa dịch vụ' : 'Thêm dịch vụ';
     inputs.title.value = item ? item.name : '';
     inputs.price.value = item ? item.price : '';
-    const message = editForm.querySelector('[role="status"]');
-    message.textContent = '';
-    editForm.onsubmit = async function (event)
-    {
-        event.preventDefault();
+    openEditor(editor, editForm, async () => {
         const name = inputs.title.value.trim();
         if (services.some(other => other !== item && other.name.toLowerCase() === name.toLowerCase()))
-        {
-            alert('Tên này đã được sử dụng.');
-            return;
-        }
-        const service = { name, price: Number(inputs.price.value) };
-        const submit = editForm.querySelector('.button');
-        if (submit.disabled) return;
-        submit.disabled = true;
-        try
-        {
-            await saveService(item, service);
-        }
-        catch (error)
-        {
-            message.textContent = error.message;
-            return;
-        }
-        finally
-        {
-            submit.disabled = false;
-        }
-        editor.close();
-        showServices();
-    };
-    editor.showModal();
+            throw new Error('Tên này đã được sử dụng.');
+        await saveService(item, { name, price: Number(inputs.price.value) });
+    });
+}
+
+// Bộ chọn sân dùng chung cho bảng giá và thống kê.
+const reportField = byId('reportField');
+
+function fillFields(select, rows = fields)
+{
+    const value = select.value;
+    select.replaceChildren();
+    if (select === reportField) select.add(new Option('Tất cả sân', ''));
+    for (const row of rows)
+        select.add(new Option(row.name ?? row.fieldName, row.id ?? row.fieldId));
+    if (value && Array.from(select.options).some(option => option.value === value)) select.value = value;
 }
 
 // Mỗi sân có hai nhóm ngày, mỗi nhóm có ba đơn giá theo giờ.
 function showRates()
 {
     const field = fields.find(item => item.id === Number(rateField.value));
+    if (!field) return;
     let html = '';
     for (let day = 0; day < dayTypes.length; day++)
     {
@@ -308,8 +256,8 @@ function showRates()
         }
         html += '</div>';
     }
-    document.querySelector('#priceInputs').innerHTML = html;
-    document.querySelector('#saved').textContent = '';
+    byId('priceInputs').innerHTML = html;
+    byId('saved').textContent = '';
 }
 
 async function saveRates(event)
@@ -318,7 +266,7 @@ async function saveRates(event)
     if (!isManager || !fields.length) return;
     const field = fields.find(item => item.id === Number(rateField.value));
     const rates = Array.from(rateForm.querySelectorAll('input'), input => Number(input.value));
-    const saved = document.querySelector('#saved');
+    const saved = byId('saved');
     const submit = rateForm.querySelector('button');
     submit.disabled = rateField.disabled = true;
     try
@@ -340,47 +288,260 @@ async function saveRates(event)
     finally { submit.disabled = rateField.disabled = false; }
 }
 
-startPage(function setupAdmin()
+// Báo cáo doanh thu và công suất
+const fromInput = byId('reportFrom');
+const toInput = byId('reportTo');
+const monthInput = byId('reportMonth');
+const measure = byId('measure');
+const reportSource = byId('reportSource');
+let reportVersion = 0;
+let lastReport;
+
+function percent(used, capacity)
 {
-    setupOrders(() => {
-        showFieldStatus();
-        if (location.hash === '#reports') showReport();
-    });
-    // Đồng bộ bảo trì và dịch vụ khi quay lại từ tab quản lý khác.
-    document.addEventListener('visibilitychange', async () => {
-        if (document.hidden || editor.open || document.querySelector('dialog[open]')) return;
-        try
+    if (!capacity) return '—';
+    return (used / capacity).toLocaleString('vi-VN', { style: 'percent', maximumFractionDigits: 1 });
+}
+
+function showTotals(summary)
+{
+    const cards = [
+        ['Tổng lượt đặt', summary.totalBookings],
+        ['Lượt tính vào công suất', summary.confirmedBookings],
+        ['Đang tạm khóa', summary.tempLockedBookings],
+        ['Đã hủy / Hết hạn', summary.cancelledBookings],
+    ];
+    const projected = summary.projectedRevenue ?? summary.totalRevenue;
+    if (projected !== undefined) cards.unshift(['Doanh thu dự kiến', money(projected)]);
+    if (summary.collectedRevenue !== undefined)
+        cards.unshift(['Doanh thu thực thu', money(summary.collectedRevenue)]);
+
+    byId('metrics').innerHTML = cards.map(([label, value]) =>
+        `<div>${label}<strong>${safe(value)}</strong></div>`).join('');
+
+    const used = summary.totalSlotsBooked;
+    const capacity = summary.totalCapacitySlots;
+    const fill = capacity ? Math.min(100, used * 100 / capacity) : 0;
+    byId('ring').style.setProperty('--fill', fill + '%');
+    byId('ring').querySelector('strong').textContent = percent(used, capacity);
+    let note = capacity
+        ? `${used / 2} / ${capacity / 2} giờ sân đã đặt (${used} / ${capacity} slot 30 phút)`
+        : 'Không có giờ sân khả dụng.';
+    if (summary.beforeOpeningSlots) note += ' Chỉ tính giờ hoạt động từ khi từng sân được tạo.';
+    if (summary.maintenanceSlots) note += ' Đã trừ ' + summary.maintenanceSlots / 2 + ' giờ bảo trì.';
+    byId('capacity').textContent = note;
+}
+
+function showBars()
+{
+    if (!lastReport) return;
+    const { byField, range } = lastReport;
+    const byAmount = measure.value !== 'usage';
+    const revenue = field => measure.value === 'collectedRevenue'
+        ? field.collectedRevenue
+        : field.projectedRevenue ?? field.revenue;
+    // Thực thu có thể âm nếu trong kỳ chỉ có giao dịch hoàn tiền.
+    const maxRevenue = Math.max(1, ...byField.map(field => Math.abs(revenue(field) ?? 0)));
+    const fullCapacity = range.days * (closeHour - openHour) / hourStep;
+    byId('breakdown').innerHTML = byField.map((f) => {
+        const perFieldCapacity = f.capacitySlots ?? fullCapacity;
+        const used = Number(f.slotsBooked || 0);
+        const pending = f.pendingBookings ? ` · ${f.pendingBookings} chờ xác nhận` : '';
+        const rev = revenue(f);
+        const usage = perFieldCapacity ? used / perFieldCapacity : 0;
+        const ratio = byAmount ? Math.abs(rev ?? 0) / maxRevenue : usage;
+        const value = byAmount ? (rev == null ? '—' : money(rev)) : percent(used, perFieldCapacity);
+        return `
+            <div class="bar-label">
+                <strong>${safe(f.fieldName)}</strong>
+                <b>${safe(value)}</b>
+            </div>
+            <div class="track${byAmount && rev < 0 ? ' negative' : ''}"><i style="width:${Math.min(100, Math.max(0, ratio * 100))}%"></i></div>
+            <small>${used / 2} / ${perFieldCapacity / 2} giờ sân · ${f.confirmedBookings}/${f.totalBookings} lượt tính công suất${pending}</small>`;
+    }).join('') || '<p>Chưa có dữ liệu sân trong khoảng thời gian đã chọn.</p>';
+}
+
+function showRecent(range, fieldId)
+{
+    const recent = byId('recent');
+    if (!live.orders)
+    {
+        recent.innerHTML = '<p>Chưa tải được lịch đặt gần nhất. Hãy làm mới trang để thử lại.</p>';
+        return;
+    }
+    const rows = bookings
+        .filter((order) => {
+            const inDate = order.date >= range.from && order.date <= range.to;
+            const inField = !fieldId || Number(order.fieldId) === Number(fieldId);
+            return inDate && inField;
+        })
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+        .slice(0, 5);
+
+    recent.innerHTML = rows.map((order) => `
+        <div class="entry">
+            <div>
+                <strong>${safe(order.fieldName)}</strong>
+                <p>${safe(orderTime(order))}</p>
+            </div>
+            <span class="badge">${safe(orderStatus(order))}</span>
+            <b>${money(order.bill?.total || 0)}</b>
+        </div>`).join('') || '<p>Chưa có đơn trong khoảng thời gian này.</p>';
+}
+
+function reportNote({ range, summary })
+{
+    const period = `Từ ${range.from} đến ${range.to} (giờ Việt Nam).`;
+    const collected = summary.collectedRevenue === undefined
+        ? 'Chưa có dữ liệu thực thu.'
+        : `Thực thu theo ngày giao dịch gồm ${money(summary.deposits)} tiền cọc và ${money(summary.balances)} thu thêm, trừ ${money(summary.refunds)} đã hoàn.`;
+    let projected = 'Dự kiến theo ngày chơi, gồm cả đơn chờ thanh toán.';
+    if (summary.pendingBookings)
+        projected += ` Đã tính ${summary.pendingBookings} đơn chờ xác nhận vào dự kiến, chưa tính vào công suất.`;
+    const outstanding = summary.outstandingAmount === undefined ? '' : ` Còn phải thu ${money(summary.outstandingAmount)}.`;
+    return `${period} ${collected}\n${projected}${outstanding}`;
+}
+
+async function showReport()
+{
+    const version = ++reportVersion;
+    const from = fromInput.value;
+    const to = toInput.value;
+    const fieldId = reportField.value;
+    byId('reports').classList.add('waiting');
+    lastReport = null;
+    if (!from || !to || from > to)
+    {
+        reportSource.textContent = !from || !to
+            ? 'Vui lòng chọn đầy đủ ngày bắt đầu và ngày kết thúc.'
+            : 'Ngày bắt đầu phải nhỏ hơn hoặc bằng ngày kết thúc.';
+        return;
+    }
+
+    reportSource.textContent = 'Đang tải dữ liệu thống kê...';
+    const params = new URLSearchParams({ from, to });
+    if (fieldId) params.set('fieldId', fieldId);
+    try
+    {
+        const data = await api('/owner/stats?' + params);
+        if (version !== reportVersion) return;
+        if (getRole(data) !== 'manager')
         {
-            const [rows, catalog] = await Promise.all([api('/fields'), api('/services?includeInactive=true')]);
-            if (document.querySelector('dialog[open]')) return;
-            for (const field of fields)
-            {
-                const row = rows.find(item => item.id === field.id);
-                if (row) Object.assign(field, row);
-            }
-            services.splice(0, services.length, ...catalog);
-            showFields();
-            showServices();
-            if (location.hash === '#reports') showReport();
+            reportSource.textContent = 'Bạn không có quyền xem thống kê.';
+            return;
         }
-        catch
+        lastReport = data;
+        if (!fieldId && data.byField.length) fillFields(reportField, data.byField);
+        reportSource.textContent = reportNote(data);
+        showTotals(data.summary);
+        showBars();
+        showRecent(data.range, fieldId);
+        byId('reports').classList.remove('waiting');
+    }
+    catch (error)
+    {
+        if (version !== reportVersion) return;
+        reportSource.textContent = [401, 403].includes(error.status)
+            ? 'Bạn không có quyền xem thống kê (401/403).'
+            : error.message || 'Không thể kết nối máy chủ để tải thống kê.';
+    }
+}
+
+function setRange(days)
+{
+    const end = vietnamNow();
+    const start = new Date(end);
+    start.setDate(end.getDate() - days + 1);
+    monthInput.value = '';
+    fromInput.value = dateKey(start);
+    toInput.value = dateKey(end);
+}
+
+function initReports()
+{
+    setRange(7);
+    fillFields(reportField);
+    monthInput.onchange = () => {
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthInput.value) || !monthInput.validity.valid) return;
+        const [year, month] = monthInput.value.split('-').map(Number);
+        fromInput.value = monthInput.value + '-01';
+        toInput.value = dateKey(new Date(year, month, 0));
+        showReport();
+    };
+    fromInput.onchange = toInput.onchange = () => {
+        monthInput.value = '';
+        showReport();
+    };
+    reportField.onchange = showReport;
+    measure.onchange = showBars;
+    for (const button of document.querySelectorAll('[data-range]'))
+    {
+        button.onclick = () => {
+            setRange(Number(button.dataset.range));
+            showReport();
+        };
+    }
+}
+
+// Đồng bộ danh mục khi trở về từ tab khác, giữ nguyên biểu mẫu đang nhập.
+async function reloadCatalog()
+{
+    if (document.hidden || document.querySelector('dialog[open]')) return;
+    try
+    {
+        const [rows, catalog] = await Promise.all([api('/fields'), api('/services?includeInactive=true')]);
+        if (document.querySelector('dialog[open]')) return;
+        updateFields(rows);
+        services.splice(0, services.length, ...catalog);
+        showFields();
+        showServices();
+        fillFields(rateField);
+        fillFields(reportField);
+    }
+    catch { fieldScope.textContent = 'Chưa làm mới được dữ liệu sân và dịch vụ.'; }
+}
+
+function updateTab()
+{
+    if (location.hash === '#reports') showReport();
+    else showStatus();
+}
+
+function initTabs(reloadOrders)
+{
+    const tabs = Array.from(document.querySelectorAll('.tabs a'));
+    let timer;
+    function openTab()
+    {
+        const selected = tabs.find(tab => tab.hash === location.hash) || tabs[0];
+        for (const tab of tabs)
         {
-            document.querySelector('#fieldScope').textContent = 'Chưa làm mới được dữ liệu sân và dịch vụ.';
+            document.querySelector(tab.hash).hidden = tab !== selected;
+            tab.classList.toggle('active', tab === selected);
         }
-    });
-    document.querySelector('#addService').onclick = () => editService();
-    document.querySelector('#dismiss').onclick = () => editor.close();
+        const ordersOpen = selected.hash === '#orders';
+        if (timer && ordersOpen && live.orders) reloadOrders();
+        else updateTab();
+        clearInterval(timer);
+        timer = setInterval(reloadOrders, ordersOpen ? 5000 : 30000);
+        window.scrollTo(0, 0);
+    }
+    window.addEventListener('hashchange', openTab);
+    openTab();
+}
+
+initPage(function initAdmin()
+{
+    byId('addService').onclick = () => editService();
+    byId('dismiss').onclick = () => editor.close();
+    byId('closeField').onclick = () => byId('fieldEditor').close();
     rateForm.hidden = !fields.length;
     rateField.onchange = showRates;
     rateForm.onsubmit = saveRates;
-    document.querySelector('#closeField').onclick = () => document.querySelector('#fieldEditor').close();
-    setupReports();
-    window.addEventListener('hashchange', showTab);
-    setupCatalog();
-    showTab();
-}, function (order)
-{
-    refreshOrders(order);
-    showFieldStatus();
-    if (location.hash === '#reports') showReport();
-});
+    document.addEventListener('visibilitychange', reloadCatalog);
+
+    initCatalog();
+    initReports();
+    const reloadOrders = initOrders(updateTab);
+    initTabs(reloadOrders);
+}, refreshOrders);

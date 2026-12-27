@@ -9,6 +9,7 @@ import { createApp } from '../src/app.js';
 import { sql, parseSqlServerUrl } from '../src/config/db.js';
 import { createBookingService } from '../src/services/booking.service.js';
 import { createFieldService } from '../src/services/field.service.js';
+import { pricingService } from '../src/services/pricing.service.js';
 import { createStatsService } from '../src/services/stats.service.js';
 import { SqlServerBookingStore } from '../../worker/src/stores/sqlServerStore.js';
 
@@ -78,6 +79,26 @@ try {
   server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   const api = 'http://127.0.0.1:' + server.address().port + '/api';
+  // Tăng giá dịch vụ sau bước báo giá, chỉ trong danh mục tạm của bài test.
+  const selection = { ...body, extras: [{ serviceId, count: 2 }] };
+  const { bill } = await pricingService.quote({ ...selection, executor: db });
+  const expectedBill = { total: bill.total, deposit: bill.deposit };
+  await db.query('UPDATE services SET unit_price = 15000 WHERE id = @p1', [serviceId]);
+  for (const paymentMethod of ['AT_FIELD', 'QR_TRANSFER']) {
+    await assert.rejects(bookingService.createBooking(2, { ...selection, paymentMethod, expectedBill }), err => {
+      assert.equal(err.statusCode, 409);
+      assert.equal(err.errors.code, 'PRICE_CHANGED');
+      assert.equal(err.errors.bill.total, bill.total + 10000);
+      assert.equal(err.errors.bill.deposit, bill.deposit + 3000);
+      return true;
+    });
+  }
+  for (const table of ['bookings', 'booking_lines', 'booking_extras', 'booking_slots', 'payments']) {
+    assert.equal((await db.query(`SELECT COUNT(*) AS n FROM ${table}`)).rows[0].n, 0, table);
+  }
+  await db.query('UPDATE services SET unit_price = 10000 WHERE id = @p1', [serviceId]);
+  console.log('OK Changed service price: no booking, slot or payment before reconfirmation.');
+
   const responses = await Promise.all(Array.from({ length: 10 }, async (_, index) => {
     const token = jwt.sign({ sub: index + 2, role: 'CUSTOMER' }, process.env.JWT_SECRET);
     const response = await fetch(api + '/bookings', {

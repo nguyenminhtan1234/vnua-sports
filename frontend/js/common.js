@@ -5,6 +5,22 @@ export const pages = root + 'pages/';
 export let currentUser = null;
 export let isManager = false;
 
+export function byId(id)
+{
+    return document.getElementById(id);
+}
+
+export function addButton(parent, label, action, style = 'outline')
+{
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = style;
+    button.textContent = label;
+    button.onclick = action;
+    parent.append(button);
+    return button;
+}
+
 // Dùng mã vai trò từ API, chỉ cho phép hai vai trò của giao diện.
 export function getRole(user)
 {
@@ -25,7 +41,7 @@ const sessionKeys = [
     'vnuaReferenceRates', 'vnuaMaintenance'
 ];
 
-export function clearSession()
+function clearSession()
 {
     for (const key of sessionKeys) sessionStorage.removeItem(key);
 }
@@ -82,7 +98,7 @@ export async function api(path, body, method = body ? 'POST' : 'GET')
     if (token) headers.Authorization = 'Bearer ' + token;
     if (body) headers['Content-Type'] = 'application/json';
 
-    const response = await fetch(getApiBase() + path, {
+    const response = await fetch(apiBase() + path, {
         method,
         headers,
         body: body ? JSON.stringify(body) : undefined,
@@ -93,6 +109,7 @@ export async function api(path, body, method = body ? 'POST' : 'GET')
     {
         const error = new Error(result?.message || 'Không nhận được dữ liệu từ máy chủ.');
         error.status = response.status;
+        error.errors = result?.errors;
         if (response.status === 401 && path !== '/auth/login' && path !== '/auth/me')
         {
             clearSession();
@@ -110,24 +127,11 @@ export function safe(value)
         .replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 }
 
-export function getApiBase()
+function apiBase()
 {
-    if (window.VNUA_API_BASE)
-    {
-        return String(window.VNUA_API_BASE).replace(/\/+$/, '');
-    }
-
-    if (location.port === '5500' || location.port === '64444')
-    {
-        return `${location.protocol}//${location.hostname}:3000/api`;
-    }
-
-    if (location.protocol === 'http:' || location.protocol === 'https:')
-    {
-        return '/api';
-    }
-
-    return 'http://localhost:3000/api';
+    if (window.VNUA_API_BASE) return String(window.VNUA_API_BASE).replace(/\/+$/, '');
+    if (['5500', '64444'].includes(location.port)) return location.protocol + '//' + location.hostname + ':3000/api';
+    return location.protocol.startsWith('http') ? '/api' : 'http://localhost:3000/api';
 }
 
 function showLayout()
@@ -177,18 +181,14 @@ function showLayout()
             <small>© VNUA Sports. Học viện Nông nghiệp Việt Nam.</small>
         </div>`;
 
-    const active = document.querySelector('[data-link="' + page + '"]');
-    if (active)
-    {
-        active.setAttribute('aria-current', 'page');
-    }
+    document.querySelector('[data-link="' + page + '"]')?.setAttribute('aria-current', 'page');
 }
 
-function setupMenu()
+function initMenu()
 {
     // Trên màn hình nhỏ, đưa các liên kết tài khoản vào menu thu gọn.
-    const menu = document.querySelector('#menu');
-    const toggle = document.querySelector('#toggle');
+    const menu = byId('menu');
+    const toggle = byId('toggle');
 
     for (const link of document.querySelectorAll('.account'))
     {
@@ -202,16 +202,12 @@ function setupMenu()
         toggle.textContent = open ? '✕' : '☰';
     };
 
-    menu.onclick = function ()
-    {
-        if (menu.classList.contains('open'))
-        {
-            toggle.click();
-        }
+    menu.onclick = () => {
+        if (menu.classList.contains('open')) toggle.click();
     };
 }
 
-export function showLoadError()
+export function showError()
 {
     document.querySelector('main').innerHTML = `
         <section class="content stack">
@@ -221,7 +217,7 @@ export function showLoadError()
         </section>`;
 }
 
-async function restoreSession()
+async function loadUser()
 {
     const protectedPage = ['admin', 'my-bookings', 'booking', 'payment'].includes(page);
     const main = document.querySelector('main');
@@ -248,7 +244,7 @@ async function restoreSession()
             if (error.status === 401) clearSession();
             else if (protectedPage)
             {
-                showLoadError();
+                showError();
                 main.hidden = false;
                 return false;
             }
@@ -266,19 +262,92 @@ async function restoreSession()
     }
 
     showLayout();
-    setupMenu();
+    initMenu();
     for (const button of document.querySelectorAll('[data-logout]')) button.onclick = logout;
     main.hidden = false;
     return true;
 }
 
-export const sessionReady = restoreSession();
-
-// Đọc lại dữ liệu khi quay về trang cũ bằng nút Back của trình duyệt.
-window.addEventListener('pageshow', function (event)
+// Đăng ký và đăng nhập dùng cùng một biểu mẫu.
+function initAuth()
 {
-    if (event.persisted)
+    const form = byId('account');
+    const password = form.querySelector('[type="password"]');
+    const message = document.querySelector('[role="status"]');
+    let register;
+
+    function showForm()
     {
-        location.reload();
+        register = location.hash === '#register';
+        const step = register ? 'register' : 'login';
+        for (const item of document.querySelectorAll('[data-step]'))
+        {
+            item.hidden = item.dataset.step !== step;
+        }
+        document.title = (register ? 'Đăng ký' : 'Đăng nhập') + ' | VNUA Sports';
+        byId('name').disabled = byId('phone').disabled = !register;
+        password.minLength = register ? 6 : 1;
+        password.autocomplete = register ? 'new-password' : 'current-password';
+        password.placeholder = register ? 'Tạo mật khẩu' : 'Nhập mật khẩu';
+        password.value = '';
+        message.hidden = true;
+        window.scrollTo(0, 0);
     }
+
+    form.onsubmit = async event => {
+        event.preventDefault();
+        const email = form.querySelector('[type="email"]').value.trim();
+        const body = { email, password: password.value };
+        if (register)
+        {
+            body.name = byId('name').value.trim();
+            body.phone = byId('phone').value.trim();
+        }
+        message.hidden = false;
+        message.textContent = register ? 'Đang tạo tài khoản...' : 'Đang đăng nhập...';
+        const buttons = form.querySelectorAll('button');
+        for (const button of buttons) button.disabled = true;
+        try
+        {
+            const { accessToken, user } = await api(register ? '/auth/register' : '/auth/login', body);
+            const role = getRole(user);
+            if (!accessToken || !role) throw new Error('Tài khoản này không được hỗ trợ.');
+            clearSession();
+            sessionStorage.setItem('vnuaToken', accessToken);
+            afterLogin(role);
+        }
+        catch (error)
+        {
+            message.textContent = error instanceof TypeError ? 'Không thể kết nối máy chủ. Vui lòng thử lại.' : error.message;
+            password.value = '';
+        }
+        finally
+        {
+            for (const button of buttons) button.disabled = false;
+        }
+    };
+    window.addEventListener('hashchange', showForm);
+    showForm();
+}
+
+function afterLogin(role)
+{
+    const query = new URLSearchParams(location.search);
+    const next = query.get('next');
+    if (['booking', 'payment', 'my-bookings'].includes(next))
+    {
+        const url = new URL(next + '.html', location.href);
+        url.search = query.get('query') || '';
+        location.replace(url.href);
+        return;
+    }
+    location.replace(role === 'manager' ? 'admin.html' : 'my-bookings.html');
+}
+
+export const sessionReady = loadUser();
+if (page === 'auth') initAuth();
+
+// Đọc lại dữ liệu khi quay về trang cũ bằng nút Back.
+window.addEventListener('pageshow', event => {
+    if (event.persisted) location.reload();
 });

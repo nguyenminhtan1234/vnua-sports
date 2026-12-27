@@ -1,18 +1,17 @@
-import { pages, safe } from './common.js';
+import { byId, pages, safe } from './common.js';
 import {
-    fields, live, openHour, closeHour, hourStep, durations, duration, today, dateKey, readDate,
-    dayLabel, showTime, vietnamNow, setupDuration, makeQuery, money, startPage
+    fields, live, rateIndex, openHour, closeHour, hourStep, durations, duration, today, dateKey, readDate,
+    dayLabel, showTime, vietnamNow, initDuration, slotQuery, money, initPage
 } from './data.js';
-import { rateIndex } from './billing.js';
 
-const dateInput = document.querySelector('#date');
+const dateInput = byId('date');
 const timeInput = document.querySelector('select[name="hour"]');
 const filters = document.querySelectorAll('.filters button');
-const cards = document.querySelector('#cards');
-const favorites = new Set();
+const cards = byId('cards');
 let playerFilter = 0;
+const favorites = new Set();
 
-function setupSearch()
+function initSearch()
 {
     dateInput.min = dateKey(today);
     dateInput.value = dateInput.min;
@@ -26,13 +25,13 @@ function setupSearch()
     timeInput.value = 18;
     dateInput.onchange = showFields;
     timeInput.onchange = showFields;
-    setupDuration(showFields);
+    initDuration(showFields);
 }
 
 // Giờ tìm kiếm là gợi ý. Người dùng xác nhận khung giờ trên lịch trước khi xem chi tiết.
-function makeCard(field, date, hour)
+function fieldCard(field, date, hour)
 {
-    const url = pages + 'schedule.html' + makeQuery(field.id, date, hour, duration);
+    const url = pages + 'schedule.html' + slotQuery(field.id, date, hour, duration);
 
     return `
         <article class="card">
@@ -63,10 +62,7 @@ function makeCard(field, date, hour)
 
 function showFields()
 {
-    if (!dateInput.validity.valid)
-    {
-        dateInput.value = dateInput.min;
-    }
+    if (!dateInput.value || !dateInput.validity.valid) dateInput.value = dateInput.min;
 
     // Không gợi ý khoảng chơi kéo dài quá giờ đóng cửa.
     const latest = closeHour - duration / 60;
@@ -88,54 +84,32 @@ function showFields()
 
     const date = readDate(dateInput.value);
     const hour = Number(timeInput.value);
-    document.querySelector('#dateLabel').textContent = dayLabel(date);
+    byId('dateLabel').textContent = dayLabel(date);
 
-    // Giá trị 0 tương ứng với bộ lọc tất cả sân.
-    let html = '';
-    for (const field of fields)
-    {
-        if (playerFilter === 0 || field.players === playerFilter)
-        {
-            html += makeCard(field, date, hour);
-        }
-    }
-    cards.innerHTML = html || '<p>Chưa có sân phù hợp với bộ lọc này.</p>';
+    const visible = fields.filter(field => !playerFilter || field.players === playerFilter);
+    cards.innerHTML = visible.map(field => fieldCard(field, date, hour)).join('') ||
+        '<p>Chưa có sân phù hợp với bộ lọc này.</p>';
 }
 
-// Giữ sân yêu thích khi người dùng đổi bộ lọc trên trang.
 function toggleFavorite(event)
 {
     const button = event.target.closest('.heart');
-    if (!button)
-    {
-        return;
-    }
-
+    if (!button) return;
     const id = Number(button.dataset.id);
-    if (favorites.has(id))
-    {
-        favorites.delete(id);
-    }
-    else
-    {
-        favorites.add(id);
-    }
+    if (favorites.has(id)) favorites.delete(id);
+    else favorites.add(id);
     button.setAttribute('aria-pressed', favorites.has(id));
 }
 
 function filterFields(event)
 {
-    const selected = event.currentTarget;
-    playerFilter = Number(selected.dataset.size);
-
+    playerFilter = Number(event.currentTarget.dataset.size);
     for (const button of filters)
-    {
-        button.setAttribute('aria-pressed', button === selected);
-    }
+        button.setAttribute('aria-pressed', button === event.currentTarget);
     showFields();
 }
 
-startPage(function setupHome()
+initPage(function initHome()
 {
     if (live.fields)
     {
@@ -144,6 +118,6 @@ startPage(function setupHome()
     }
     for (const button of filters) button.onclick = filterFields;
     cards.onclick = toggleFavorite;
-    setupSearch();
+    initSearch();
     showFields();
 });

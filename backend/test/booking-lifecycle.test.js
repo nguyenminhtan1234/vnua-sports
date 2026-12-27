@@ -341,6 +341,47 @@ describe('Booking State Machine, ON_SITE Extras & Payment Idempotency', () => {
     await new Promise((resolve) => server.close(resolve));
   });
 
+  it('rejects incomplete or invalid price confirmations without creating a booking', async () => {
+    for (const expectedBill of [null, {}, { total: 250000 }, { total: -1, deposit: 0 },
+      { total: 250000, deposit: '75000' }, { total: 250000.5, deposit: 75000 }]) {
+      const response = await fetch(`${baseUrl}/bookings`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${customer1Token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fieldId: 1, date: '2026-12-26', hour: 10, minutes: 60,
+          contactName: 'Test', contactPhone: '0900000000', expectedBill,
+        }),
+      });
+      assert.equal(response.status, 400);
+    }
+    assert.equal(store.bookings.length, 0);
+  });
+
+  it('returns the current bill without reserving slots when the total or deposit changed', async () => {
+    for (const paymentMethod of ['AT_FIELD', 'QR_TRANSFER']) {
+      for (const expectedBill of [{ total: 260000, deposit: 81000 }, { total: 270000, deposit: 78000 }]) {
+        const response = await fetch(`${baseUrl}/bookings`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${customer1Token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fieldId: 1, date: '2026-12-26', hour: 10, minutes: 60,
+            contactName: 'Test', contactPhone: '0900000000',
+            extras: [{ serviceId: 1, count: 2 }], paymentMethod, expectedBill,
+          }),
+        });
+        assert.equal(response.status, 409);
+        const { errors } = await response.json();
+        assert.equal(errors.code, 'PRICE_CHANGED');
+        assert.equal(errors.bill.total, 270000);
+        assert.equal(errors.bill.deposit, 81000);
+        assert.deepEqual(errors.bill.lines.map(line => line.cost), [250000, 20000]);
+      }
+    }
+    assert.equal(store.bookings.length, 0);
+    assert.equal(store.bookingSlots.length, 0);
+    assert.equal(store.payments.length, 0);
+  });
+
   it('completes AT_FIELD lifecycle with idempotent deposit/collect-payment and ON_SITE extras overwrite', async () => {
     // 1. Create AT_FIELD booking with PREORDER extras
     const createRes = await fetch(`${baseUrl}/bookings`, {
@@ -354,6 +395,7 @@ describe('Booking State Machine, ON_SITE Extras & Payment Idempotency', () => {
         contactName: 'Nguyễn Minh Anh',
         contactPhone: '0900000000',
         extras: [{ serviceId: 1, count: 2 }], // 20.000đ
+        expectedBill: { total: 270000, deposit: 81000 },
         paymentMethod: 'AT_FIELD',
       }),
     });

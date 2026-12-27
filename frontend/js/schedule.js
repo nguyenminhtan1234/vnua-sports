@@ -1,17 +1,17 @@
-import { api, safe } from './common.js';
+import { byId, api, safe } from './common.js';
 import {
     fields, states, live, slotState, playDate, hourStep, openHour, closeHour, duration,
-    validDuration, dateKey, readDate, today, dayLabel, timeRange, showTime, money, params,
-    periods, dayTypes, getState, canBook, makeQuery, startPage, showConflict,
-    loadCalendar, setCalendar
+    isDuration, dateKey, readDate, today, dayLabel, timeRange, showTime, money, params,
+    periods, dayTypes, getState, canBook, slotQuery, initPage, showConflict,
+    getSchedule, setSchedule, updateFields, isFree
 } from './data.js';
 import { previewBill } from './billing.js';
 
-const dateInput = document.querySelector('#date');
-const grid = document.querySelector('#grid');
-const clearButton = document.querySelector('#clear');
-const nextButton = document.querySelector('#continue');
-const notice = document.querySelector('#notice');
+const dateInput = byId('date');
+const grid = byId('grid');
+const clearButton = byId('clear');
+const nextButton = byId('continue');
+const notice = byId('notice');
 
 // Một lượt đặt chỉ cần lưu sân, giờ bắt đầu và giờ kết thúc.
 let selectedDate = playDate;
@@ -55,57 +55,50 @@ function showTable(date)
         {
             const match = hour === searchHour && canBook(field, hour, duration);
             const state = getState(field, hour);
-            if (state === slotState.free && hour < firstHour)
-            {
-                firstHour = hour;
-            }
+            if (state === slotState.free) firstHour = Math.min(firstHour, hour);
             html += `<td class="${match ? 'match' : ''}">${makeSlot(field, hour, state)}</td>`;
         }
         html += '</tr>';
     }
     grid.querySelector('tbody').innerHTML = html;
 
-    const info = document.querySelector('#searchInfo');
+    const range = timeRange(searchHour, duration);
+    const info = byId('searchInfo');
     info.hidden = !searchHour;
     info.textContent = grid.querySelector('.match')
-        ? 'Chọn dấu + viền xanh để đặt nhanh ' + timeRange(searchHour, duration) + '.'
-        : 'Không có sân phù hợp trong khoảng ' + timeRange(searchHour, duration) + '. Hãy chọn giờ khác.';
+        ? 'Chọn dấu + viền xanh để đặt nhanh ' + range + '.'
+        : 'Không có sân phù hợp trong khoảng ' + range + '. Hãy chọn giờ khác.';
 
     // Mỗi giờ có hai cột. Cột đầu tiên của bảng là tên sân.
-    const hourToShow = searchHour || firstHour;
-    const column = 1 + (hourToShow - openHour) / hourStep;
+    const hour = searchHour || firstHour;
     const row = grid.rows[1];
-    const cell = row.cells[column];
+    const cell = row.cells[1 + (hour - openHour) / hourStep];
     grid.parentElement.scrollLeft = cell ? cell.offsetLeft - row.cells[0].offsetWidth : 0;
-    clearSelection();
 }
 
 // Tô màu các ô đã chọn và cập nhật tổng tiền.
 function showSelection()
 {
     const minutes = (end - start) * 60;
-    for (const button of grid.querySelectorAll('button'))
+    for (const button of grid.querySelectorAll('[aria-pressed="true"]'))
+        button.setAttribute('aria-pressed', 'false');
+    for (let hour = start; hour < end; hour += hourStep)
     {
-        const hour = Number(button.dataset.hour);
-        const sameField = selected && selected.id === Number(button.dataset.field);
-        const pressed = Boolean(sameField && hour >= start && hour < end);
-        if (button.getAttribute('aria-pressed') !== String(pressed))
-        {
-            button.setAttribute('aria-pressed', pressed);
-        }
+        const button = grid.querySelector(`[data-field="${selected.id}"][data-hour="${hour}"]`);
+        button?.setAttribute('aria-pressed', 'true');
     }
 
-    document.querySelector('#chosen').textContent = selected ? selected.name : 'Chưa chọn sân';
-    document.querySelector('#time').textContent = selected
+    byId('chosen').textContent = selected ? selected.name : 'Chưa chọn sân';
+    byId('time').textContent = selected
         ? dayLabel(selectedDate) + ' · ' + timeRange(start, minutes) + ' · ' + minutes + ' phút'
         : 'Chọn giờ trên bảng lịch';
     previewBill({ field: selected, date: selectedDate, hour: start, minutes }, (bill, error) => {
         if (error) notice.textContent = 'Giá tạm tính. ' + error;
-        document.querySelector('#total').textContent = money(bill.total);
+        byId('total').textContent = money(bill.total);
     });
     notice.textContent = minutes === 30 ? 'Chọn thêm ít nhất một ô liền kề để đủ 60 phút.' : '';
     clearButton.disabled = !selected;
-    nextButton.disabled = !validDuration(minutes);
+    nextButton.disabled = !isDuration(minutes);
 }
 
 function clearSelection()
@@ -124,10 +117,7 @@ function selectSlot(event)
         return;
     }
     const button = event.target.closest('button');
-    if (!button)
-    {
-        return;
-    }
+    if (!button) return;
 
     const field = fields.find(item => item.id === Number(button.dataset.field));
     const hour = Number(button.dataset.hour);
@@ -162,16 +152,12 @@ function selectSlot(event)
         end = to;
     }
 
-    if (start === end)
-    {
-        clearSelection();
-        return;
-    }
+    if (start === end) return clearSelection();
     showSelection();
     document.querySelector('.checkout').scrollIntoView({ block: 'nearest' });
 }
 
-function setupTables()
+function initTables()
 {
     // Ưu tiên sân đã bấm trên trang chủ, vẫn cho phép chọn sân khác.
     const index = fields.findIndex(field => field.id === Number(params.get('field')));
@@ -189,13 +175,13 @@ function setupTables()
     }
 
     headerRow.insertAdjacentHTML('beforeend', hours);
-    const prices = document.querySelector('#prices');
+    const prices = byId('prices');
     for (const period of periods)
     {
         prices.querySelector('tr').insertAdjacentHTML('beforeend', '<th>' + period + '</th>');
     }
     showPrices();
-    document.querySelector('#openPrices').onclick = () => prices.showModal();
+    byId('openPrices').onclick = () => prices.showModal();
 }
 
 function showPrices()
@@ -222,97 +208,82 @@ function moveDay(offset)
     const date = readDate(dateInput.value);
     date.setDate(date.getDate() + offset);
     dateInput.value = dateKey(date);
-    refreshCalendar();
+    loadSchedule();
 }
 
-function setupSchedule()
+function initSchedule()
 {
-    setupTables();
+    initTables();
     nextButton.onclick = function ()
     {
         const minutes = (end - start) * 60;
-        location.href = 'field-detail.html' + makeQuery(selected.id, selectedDate, start, minutes);
+        location.href = 'field-detail.html' + slotQuery(selected.id, selectedDate, start, minutes);
     };
 
     grid.onclick = selectSlot;
     clearButton.onclick = clearSelection;
     dateInput.min = dateKey(today);
     dateInput.value = dateKey(selectedDate);
-    dateInput.onchange = () => refreshCalendar();
-    document.querySelector('#refreshGrid').onclick = () => refreshCalendar(true);
-    document.querySelector('#prevDay').onclick = () => moveDay(-1);
-    document.querySelector('#nextDay').onclick = () => moveDay(1);
+    dateInput.onchange = () => loadSchedule();
+    byId('refreshGrid').onclick = () => loadSchedule(true);
+    byId('prevDay').onclick = () => moveDay(-1);
+    byId('nextDay').onclick = () => moveDay(1);
     if (live.fields)
     {
-        document.querySelector('#openPrices').textContent = 'Bảng giá';
-        document.querySelector('#priceTitle').textContent = 'Bảng giá theo giờ';
+        byId('openPrices').textContent = 'Bảng giá';
+        byId('priceTitle').textContent = 'Bảng giá theo giờ';
     }
-    refreshCalendar();
+    loadSchedule();
     setInterval(() => {
-        if (!document.hidden && !grid.inert) refreshCalendar(true);
+        if (!document.hidden && !grid.inert) loadSchedule(true);
     }, 30000);
     document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) refreshCalendar(true);
+        if (!document.hidden) loadSchedule(true);
     });
-}
-
-function restoreSelection(previous)
-{
-    for (let h = previous.start; h < previous.end; h += hourStep)
-    {
-        if (getState(previous.selected, h) !== slotState.free)
-        {
-            notice.textContent = 'Khung giờ đã thay đổi. Vui lòng chọn lại.';
-            return;
-        }
-    }
-    selected = previous.selected;
-    start = previous.start;
-    end = previous.end;
-    showSelection();
 }
 
 // Chỉ áp dụng phản hồi mới nhất khi người dùng đổi ngày liên tục.
 let version = 0;
-async function refreshCalendar(keep = false)
+async function loadSchedule(keep = false)
 {
     const turn = ++version;
     const date = readDate(dateInput.value);
-    const previous = keep && selected && dateKey(selectedDate) === dateKey(date)
-        ? { selected, start, end } : null;
+    const keepSelection = keep && selected && dateKey(selectedDate) === dateKey(date);
     const scroll = grid.parentElement.scrollLeft;
-    const source = document.querySelector('#calendarSource');
+    const source = byId('calendarSource');
     grid.inert = true;
     nextButton.disabled = true;
     clearButton.disabled = true;
-    document.querySelector('#prevDay').disabled = date <= today;
+    byId('prevDay').disabled = date <= today;
     try
     {
         const [result, latest] = await Promise.all([
-            loadCalendar(date),
+            getSchedule(date),
             live.fields && keep ? api('/fields') : null
         ]);
         if (turn !== version) return;
         if (latest)
         {
-            for (const field of fields)
-            {
-                const row = latest.find(item => item.id === field.id);
-                if (row) Object.assign(field, row);
-            }
+            updateFields(latest);
             showPrices();
         }
-        setCalendar(result);
+        setSchedule(result);
         source.textContent = 'Đã cập nhật lúc ' + new Date().toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) + ' · Tự làm mới sau 30 giây.';
         const late = fields.filter(field => result.overdue.has(field.id)).map(field => field.name);
         if (late.length) source.textContent += ' Chưa trả sân đúng giờ tại ' + late.join(', ') + '.';
         grid.inert = false;
         showTable(date);
         if (keep) grid.parentElement.scrollLeft = scroll;
-        if (previous) restoreSelection(previous);
-        if (location.search.includes('conflict=1') && !keep)
+        if (keepSelection && isFree(selected, start, end)) showSelection();
+        else
+        {
+            clearSelection();
+            if (keepSelection) notice.textContent = 'Khung giờ đã thay đổi. Vui lòng chọn lại.';
+        }
+        if (params.get('conflict') === '1' && !keep)
         {
             notice.textContent = 'Máy chủ đã từ chối khung giờ trước. Hãy chọn giờ khác.';
+            params.delete('conflict');
             history.replaceState(null, '', 'schedule.html?date=' + dateKey(date));
         }
     }
@@ -325,4 +296,4 @@ async function refreshCalendar(keep = false)
     }
 }
 
-startPage(setupSchedule, () => refreshCalendar(true));
+initPage(initSchedule, () => loadSchedule(true));

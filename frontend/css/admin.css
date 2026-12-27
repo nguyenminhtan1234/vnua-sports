@@ -27,8 +27,6 @@
 
 .heading
 {
-    color: white;
-    background: var(--ink) url("../assets/Container.png") center / cover;
     border-radius: 24px;
     padding: 28px 32px;
 }
@@ -42,9 +40,6 @@
 .eyebrow
 {
     color: #c6ed96;
-    font-size: 12px;
-    font-weight: 700;
-    text-transform: uppercase;
     letter-spacing: .12em;
 }
 
@@ -80,6 +75,7 @@
     font-weight: 600;
 }
 
+.tabs a:hover,
 .outline:hover,
 .heading .button:hover
 {
@@ -98,11 +94,6 @@
     border-radius: 24px;
     font-weight: 600;
     font-size: 15px;
-}
-
-.tabs a:hover
-{
-    background: var(--pale);
 }
 
 .tabs .active,

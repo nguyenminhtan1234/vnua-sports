@@ -8,14 +8,16 @@ Mỗi trang HTML nạp một file JavaScript bằng `type="module"`. Các file k
 
 | File trong `js/` | Trách nhiệm |
 |---|---|
-| `common.js` | Kết nối API, phiên đăng nhập, kiểm tra quyền vào trang, đầu trang và chân trang |
-| `data.js` | Tải sân, dịch vụ, lịch và đơn. Kiểm tra khung giờ và định dạng ngày giờ |
-| `billing.js` | Chọn dịch vụ, chia thời gian theo mức giá, tính tiền và hiển thị hóa đơn |
-| `home.js`, `schedule.js` | Tìm sân, chọn các ô giờ liên tục, cập nhật lịch |
-| `booking.js` | Chi tiết sân, liên hệ, gửi yêu cầu và nhận phiếu |
-| `auth.js` | Đăng ký, đăng nhập và trở lại bước đang đặt |
-| `orders.js` | Lọc đơn, xem phiếu và xử lý các bước tại quầy |
-| `admin.js`, `reports.js` | Quản lý sân, dịch vụ, bảng giá và báo cáo theo ngày hoặc tháng |
+| `common.js` | Kết nối API, phiên đăng nhập, đăng ký, phân quyền, thanh điều hướng và các hàm dùng chung |
+| `data.js` | `initPage` nạp dữ liệu theo trang. `getSchedule` đọc lịch. `orderApi` xem hoặc cập nhật một đơn. |
+| `home.js` | Tìm và lọc sân, chọn thời lượng, đánh dấu yêu thích |
+| `schedule.js` | `loadSchedule` làm mới lịch, `selectSlot` chọn giờ liên tục, xem bảng giá |
+| `billing.js` | Dịch vụ, báo giá, hóa đơn và lịch sử thanh toán |
+| `booking.js` | Chi tiết sân → thông tin liên hệ → `placeOrder` gửi đơn → xem phiếu và mô phỏng QR |
+| `orders.js` | Danh sách và chi tiết đơn của hai vai trò, xử lý tại quầy |
+| `admin.js` | Quản lý sân, dịch vụ, bảng giá và `showReport` thống kê theo ngày hoặc tháng |
+
+Tên hàm bắt đầu bằng `init` để khởi tạo, `show` để hiển thị và `load` để nạp dữ liệu. Khi cần lần theo một màn hình, xem thẻ `script` của trang rồi đọc phần gọi `initPage` ở cuối tệp tương ứng. Đăng nhập và đăng ký dùng `initAuth` trong `common.js`.
 
 Từ trang chủ, chọn sân sẽ mở lịch. Giờ tìm kiếm chỉ là gợi ý. Chọn tối thiểu hai ô liên tiếp và bấm **Tiếp theo** để đến chi tiết sân. Mỗi lần gửi đơn, giao diện đọc lại lịch rồi để máy chủ quyết định nếu có tranh chấp.
 
@@ -29,7 +31,7 @@ Các đường dẫn dưới đây dùng chung tiền tố `/api`. Giao diện k
 |---|---|
 | Sân và giá | `GET /fields`, `PATCH /fields/{id}`, `PATCH /fields/{id}/maintenance`, `PUT /fields/{id}/rates`. Địa chỉ chung do máy chủ trả về, chỉ xem. |
 | Lịch | Khách và quản lý cùng dùng `GET /fields/schedule?date=YYYY-MM-DD`. Khi mất kết nối, lịch ngừng cho chọn ô và hiển thị hướng dẫn tải lại. |
-| Báo giá và đặt sân | `POST /bookings/quote` và `POST /bookings`. Nếu giá thay đổi khi kiểm tra lại, khách cần xác nhận lần nữa. |
+| Báo giá và đặt sân | `POST /bookings/quote` và `POST /bookings`. Khi gửi đơn, FE đính kèm `expectedBill` gồm tổng và cọc. Nếu máy chủ báo `PRICE_CHANGED`, FE hiển thị hóa đơn mới và chờ khách xác nhận lại. |
 | Phiếu | `GET /bookings/{code}`. Trong thời gian tạm giữ, phiếu tự kiểm tra trạng thái mỗi 10 giây khi tab đang hiển thị. |
 | QR | `POST /bookings/{code}/simulate-qr` chỉ mô phỏng. Hình QR minh họa không có thông tin chuyển khoản. Khi môi trường tắt mô phỏng, giao diện hiển thị phản hồi của máy chủ. |
 | Tại quầy | Quản lý xác nhận lịch, thu cọc, nhận sân, sửa dịch vụ phát sinh, trả sân và thu phần còn lại bằng các API theo mã đơn. Thao tác hủy dùng `POST /bookings/{code}/cancel`. |
@@ -42,7 +44,7 @@ Chi tiết đơn hiển thị các giao dịch thành công từ `payments`, g�
 
 Công suất lấy `capacitySlots` của từng sân và `totalCapacitySlots` của cả kỳ. Mỗi ngày có 32 ô từ 06:00 đến 22:00. Mỗi ô bị bảo trì một phần hay toàn bộ được trừ một lần, trừ khi đã có đơn thuê. Bắt đầu tính từ ô trọn vẹn đầu tiên sau khi tạo sân theo giờ Việt Nam. Đơn chờ xác nhận giữ ô và tính vào dự kiến, chưa tính công suất. Đơn chưa xác nhận và chưa cọc tự hết hạn cuối giờ thuê. Đơn tạm giữ QR, hủy, hết hạn không tính. Đợt bảo trì đang mở tính đến hết kỳ, báo cáo tự tính lại khi mở sân. Các đợt cũ chưa ghi vào `maintenance_windows` không thể suy ra.
 
-Lịch và danh sách đơn tự làm mới sau 30 giây khi tab hiển thị. Máy chủ kiểm tra trùng lịch khi tạo đơn. Nếu API danh sách chưa có, phiếu trong phiên và sổ quầy dự phòng chỉ tồn tại trong tab. Đăng xuất sẽ xóa dữ liệu cục bộ.
+Mục Lịch đặt của quản lý tải lại khi chuyển vào mục và mỗi 5 giây khi đang xem. Lịch sân và danh sách đơn của khách tự làm mới sau 30 giây. Trang tạm dừng cập nhật khi tab bị ẩn và tránh ghi đè biểu mẫu đang sửa. Máy chủ kiểm tra trùng lịch khi tạo đơn. Nếu API danh sách chưa có, phiếu trong phiên và sổ quầy dự phòng chỉ tồn tại trong tab. Đăng xuất sẽ xóa dữ liệu cục bộ.
 
 ## Kiểm tra theo vai trò
 

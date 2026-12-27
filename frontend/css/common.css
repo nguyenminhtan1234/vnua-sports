@@ -320,6 +320,30 @@ footer small
     font-size: 12px;
 }
 
+/* Phần đầu trang tìm sân, lịch và quản lý */
+.banner,
+.heading
+{
+    color: white;
+    background: var(--ink) url("../assets/Container.png") center / cover;
+}
+
+.eyebrow
+{
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+.hero .eyebrow::before,
+.banner b::before
+{
+    content: "";
+    display: inline-block;
+    height: 1px;
+    background: currentColor;
+}
+
 /* Bố cục hai cột của các trang thông tin, tài khoản và đặt sân */
 .content
 {
@@ -354,6 +378,10 @@ footer small
 .side
 {
     border-radius: var(--panel-radius);
+}
+
+.panel
+{
     padding: 32px;
     background: white;
 }

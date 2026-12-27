@@ -16,21 +16,14 @@
 
 .eyebrow
 {
-    font-size: 12px;
-    text-transform: uppercase;
     letter-spacing: 0.16em;
     color: #b8e0c2;
-    font-weight: 700;
 }
 
 .hero .eyebrow::before
 {
-    content: "";
-    display: inline-block;
     width: 28px;
-    height: 1px;
     margin: 0 8px 4px 0;
-    background: currentColor;
 }
 
 h1

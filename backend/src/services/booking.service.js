@@ -3,8 +3,7 @@ import { getVietnamDateString, getBookingTimeBoundsUtc, isPendingExpired } from 
 import { getPool, query as execQuery, sql } from '../config/db.js';
 import { AppError } from '../utils/apiResponse.js';
 import {
-  buildFieldLineSegments,
-  DEPOSIT_RATE,
+  buildBookingBill,
   formatHour,
   normalizeSlotWindow,
   OPEN_HOUR,
@@ -123,9 +122,18 @@ function normalizeBookingInput(body = {}) {
 
   const windowInfo = normalizeSlotWindow(body);
 
-  // Chủ đích BỎ QUA mọi total/deposit/bill/price/paid/status client gửi lên.
+  // Client cũ có thể bỏ qua expectedBill. Nếu gửi, phải đối chiếu đủ cả hai số tiền.
+  const { expectedBill } = body;
+  if (expectedBill !== undefined && (
+    !Number.isSafeInteger(expectedBill?.total) || expectedBill.total < 0 ||
+    !Number.isSafeInteger(expectedBill?.deposit) || expectedBill.deposit < 0
+  )) {
+    throw new AppError(400, 'Tổng tiền và tiền cọc đã xác nhận phải là số nguyên không âm');
+  }
+
   return {
     fieldId,
+    expectedBill,
     bookingDate,
     paymentMethod,
     slotIndices: windowInfo.slotIndices,
@@ -755,19 +763,22 @@ export function createBookingService(
         // Tính giá hoàn toàn ở Backend trong cùng transaction (bỏ qua giá từ client).
         const rates = await pricingService.getFieldRates(input.fieldId, tx);
         const servicesCatalog = await pricingService.getServices(tx);
-        const { segments } = buildFieldLineSegments({
+        const { bill, segments, serviceLines: preorderServiceLines } = buildBookingBill({
           rates,
           date: input.bookingDate,
           hour: input.startHour,
           minutes: input.minutes,
+          extras: input.extras,
+          servicesCatalog,
         });
-        const preorderServiceLines = resolveExtras(input.extras, servicesCatalog);
-
-        const fieldTotal = segments.reduce((sum, seg) => sum + seg.amount, 0);
-        const extrasTotal = preorderServiceLines.reduce((sum, line) => sum + line.cost, 0);
-        const originalTotal = fieldTotal + extrasTotal;
-        const deposit = Math.round(originalTotal * DEPOSIT_RATE);
-        const total = originalTotal;
+        const { total, deposit } = bill;
+        const { expectedBill } = input;
+        if (expectedBill && (expectedBill.total !== total || expectedBill.deposit !== deposit)) {
+          throw new AppError(409, 'Giá đã thay đổi. Hãy kiểm tra hóa đơn rồi xác nhận lại.', {
+            code: 'PRICE_CHANGED',
+            bill,
+          });
+        }
         const paid = 0;
 
         const currentNow = now();
@@ -817,7 +828,7 @@ export function createBookingService(
             input.contactName,
             input.contactPhone,
             input.contactEmail,
-            originalTotal,
+            total,
             deposit,
             total,
             paid,

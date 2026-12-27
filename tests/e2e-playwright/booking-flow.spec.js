@@ -72,6 +72,26 @@ test('A1: trang chủ, lịch chung, chi tiết, báo giá và xác nhận', asy
     const [total, deposit] = amounts.slice(-2).map(value => Number(value.replace(/\D/g, '')));
     assert.ok(total > 0);
     assert.equal(deposit, Math.round(total * 0.3));
+
+    // Chặn POST ngay trên trình duyệt. Không gửi đơn tới máy chủ demo.
+    const newTotal = total + 10000;
+    const newDeposit = Math.round(newTotal * 0.3);
+    const submitted = [];
+    await page.route('**/api/bookings', route => {
+      submitted.push(route.request().postDataJSON().expectedBill);
+      return route.fulfill({ status: 409, json: {
+        success: false,
+        errors: { code: 'PRICE_CHANGED', bill: {
+          total: newTotal, deposit: newDeposit, lines: [{ label: 'Đơn giá mới', cost: newTotal }],
+        } },
+      } });
+    });
+    await page.locator('[form="method"]').click();
+    await page.locator('#result').filter({ hasText: 'Giá đã thay đổi' }).waitFor();
+    assert.deepEqual(submitted, [{ total, deposit }]);
+    assert.ok(await page.locator('[form="method"]').isEnabled());
+    const revised = await page.locator('#summary .bill b').allTextContents();
+    assert.deepEqual(revised.slice(-2).map(value => Number(value.replace(/\D/g, ''))), [newTotal, newDeposit]);
   }
   // Một lịch mất kết nối không được hiển thị các ô trống giả.
   await page.route('**/api/fields/schedule?*', route => route.fulfill({ status: 503, json: { success: false } }));
@@ -108,4 +128,37 @@ test('A1: trang chủ, lịch chung, chi tiết, báo giá và xác nhận', asy
   assert.deepEqual(await page.locator('#cards h3').allTextContents(),
     ['Sân 7 người - A1', 'Sân 5 người - B1', 'Sân 11 người - C1']);
   assert.deepEqual(errors, []);
+});
+
+test('Quản lý: tải đơn khi mở Lịch đặt và cập nhật khi đang xem', async (t) => {
+  const browser = await chromium.launch({ channel: 'chrome' });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ baseURL });
+  page.setDefaultTimeout(8000);
+  const orders = [];
+  // Dữ liệu giả chỉ trong trình duyệt, không cần tài khoản quản lý thật.
+  await page.addInitScript(() => sessionStorage.setItem('vnuaToken', 'test'));
+  await page.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    const data = {
+      '/api/auth/me': { id: 1, role: 'OWNER', name: 'Quản lý' },
+      '/api/bookings': orders,
+      '/api/fields': [],
+      '/api/services': [],
+      '/api/fields/schedule': { date: new URL(route.request().url()).searchParams.get('date'), hourStep: 0.5, fields: [] },
+    };
+    return route.fulfill({ json: { success: true, data: data[path] } });
+  });
+  await page.goto('/pages/admin.html#fields');
+  await page.locator('#fields').waitFor();
+  const order = {
+    code: 'VNUA-TEST1', date: '2030-01-15', hour: 10, minutes: 60, fieldName: 'A1',
+    status: 'CONFIRMED', paid: 60000, bill: { total: 200000, deposit: 60000, lines: [] },
+  };
+  orders.push(order);
+  await page.locator('.tabs a[href="#orders"]').click();
+  await page.getByText('VNUA-TEST1').waitFor({ timeout: 2500 });
+  orders.push({ ...order, code: 'VNUA-TEST2' });
+  await page.getByText('VNUA-TEST2').waitFor();
+  assert.equal(await page.locator('#list .order').count(), 2);
 });

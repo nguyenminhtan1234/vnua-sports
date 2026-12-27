@@ -6,14 +6,12 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $BackendDir = Join-Path $RepoRoot "backend"
 $EnvFile = Join-Path $BackendDir ".env"
-$EnvExample = Join-Path $BackendDir ".env.example"
 
 Write-Host "== VNUA Sports Go-Live Starter ==" -ForegroundColor Cyan
 
 # 1. Đảm bảo file backend/.env tồn tại
-if (-not (Test-Path $EnvFile)) {
-    Copy-Item $EnvExample $EnvFile
-    Write-Host "[OK] Created backend/.env from backend/.env.example" -ForegroundColor Green
+if (-not (Test-Path -LiteralPath $EnvFile -PathType Leaf)) {
+    throw "Thiếu backend/.env. Xem mục Khởi chạy nhanh trong README.md để cấu hình."
 }
 
 # 2. Khởi động DB/Redis qua Docker nếu khả dụng

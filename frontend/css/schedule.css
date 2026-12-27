@@ -6,9 +6,8 @@
 /* Ảnh banner */
 .banner
 {
-    background: var(--ink) url("../assets/Container.png") center / cover no-repeat;
+    background-repeat: no-repeat;
     padding: 24px 32px;
-    color: white;
     border-radius: 28px;
 }
 
@@ -22,12 +21,8 @@
 
 .banner b::before
 {
-    content: "";
-    display: inline-block;
     width: 24px;
-    height: 1px;
     margin: 0 10px 3px 0;
-    background: currentColor;
 }
 
 .banner h1

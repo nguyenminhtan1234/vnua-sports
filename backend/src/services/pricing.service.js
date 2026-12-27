@@ -340,10 +340,8 @@ export function buildFieldLineSegments({
   };
 }
 
-/**
- * Hàm tính hóa đơn thuần (Single Source of Truth) khớp 100% với quy tắc nghiệp vụ VNUA Sports.
- */
-export function calculateBill({
+// Báo giá và tạo đơn dùng chung phép tính. Khi tạo đơn còn cần các dòng để lưu vào SQL.
+export function buildBookingBill({
   rates,
   date,
   hour,
@@ -368,16 +366,12 @@ export function calculateBill({
 
   const total = lines.reduce((sum, line) => sum + line.cost, 0);
   const deposit = Math.round(total * DEPOSIT_RATE);
-  const remaining = total - deposit;
+  const bill = { lines, added: [], total, deposit, remaining: total - deposit, appliedRates };
+  return { bill, segments, serviceLines };
+}
 
-  return {
-    lines,
-    added: [],
-    total,
-    deposit,
-    remaining,
-    appliedRates,
-  };
+export function calculateBill(input) {
+  return buildBookingBill(input).bill;
 }
 
 /**

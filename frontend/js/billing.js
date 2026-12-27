@@ -1,31 +1,19 @@
 import { api, safe } from './common.js';
-import { dateKey, live, services, money, showTime, hourStep, validDuration, isExpired } from './data.js';
-
-export function rateIndex(date, hour)
-{
-    const weekend = date.getDay() === 0 || date.getDay() === 6;
-    const offset = weekend ? 3 : 0;
-    if (hour < 16)
-    {
-        return offset;
-    }
-    return hour < 18 ? offset + 1 : offset + 2;
-}
+import { dateKey, dateTime, live, services, money, timeRange, rateIndex, hourStep, isDuration, isExpired } from './data.js';
 
 // BE tính lại phần phát sinh theo danh mục lúc lưu. Giữ số lượng đã chọn.
-function serviceChoice(service, index, selected)
+export function initServices(container, selected, onChange)
 {
-    const saved = selected.find(item => {
-        if (service.id != null) return item.serviceId === service.id;
-        return item.serviceId == null && item.index === index;
-    });
-    return { index, serviceId: service.id, name: service.name, price: service.price, count: Number(saved?.count) || 0 };
-}
-
-export function setupServices(container, selected, onChange)
-{
-    const items = services.map((service, index) => serviceChoice(service, index, selected))
-        .filter(item => services[item.index].isActive !== false);
+    const items = [];
+    for (const [index, service] of services.entries())
+    {
+        if (service.isActive === false) continue;
+        const saved = selected.find(item => service.id != null
+            ? item.serviceId === service.id
+            : item.serviceId == null && item.index === index);
+        const { id, name, price } = service;
+        items.push({ index, serviceId: id, name, price, count: Number(saved?.count) || 0 });
+    }
     container.innerHTML = items.map(item => `
         <label>
             <span>${safe(item.name)}<small>${money(item.price)} / đơn vị</small></span>
@@ -49,13 +37,12 @@ export function setupServices(container, selected, onChange)
     container.oninput();
 }
 
-// Mã của DEFAULT_SERVICES trong BE khi chưa có API danh mục.
 // Không suy ra mã từ vị trí của một dịch vụ tự thêm trong tab.
 const defaultServiceIds = new Map([
     ['Nước uống', 1], ['Áo tập', 2], ['Thuê bóng', 3]
 ]);
 
-export function servicePayload(items)
+export function serviceItems(items)
 {
     const extras = [];
     for (const item of items)
@@ -81,10 +68,11 @@ export async function previewBill({ field, date, hour, minutes, extras = [] }, r
 
     // Hiển thị ngay giá dự tính, kể cả khi mới chọn một ô 30 phút.
     const estimate = makeBill(field, date, hour, minutes, extras);
-    render(estimate, '', validDuration(minutes));
-    if (!validDuration(minutes)) return;
+    const pending = isDuration(minutes);
+    render(estimate, '', pending);
+    if (!pending) return;
 
-    const items = servicePayload(extras);
+    const items = serviceItems(extras);
     if (items.length !== extras.length)
     {
         render(estimate, 'Có dịch vụ chưa được máy chủ xác nhận.');
@@ -127,10 +115,9 @@ function serviceLine(item)
 }
 
 // Tính từng nửa giờ để một lượt chơi có thể đi qua nhiều mức giá.
-export function makeBill(field, date, start, minutes, extras = [])
+function makeBill(field, date, start, minutes, extras = [])
 {
     const lines = [];
-    let total = 0;
     let hour = start;
     const end = start + minutes / 60;
     while (hour < end)
@@ -143,16 +130,10 @@ export function makeBill(field, date, start, minutes, extras = [])
             hour += hourStep;
         }
         const cost = Math.round((hour - from) * rate);
-        lines.push({ label: showTime(from) + ' – ' + showTime(hour), cost });
-        total += cost;
+        lines.push({ label: timeRange(from, (hour - from) * 60), cost });
     }
-
-    for (const item of extras)
-    {
-        const line = serviceLine(item);
-        lines.push(line);
-        total += line.cost;
-    }
+    lines.push(...extras.map(serviceLine));
+    const total = lines.reduce((sum, line) => sum + line.cost, 0);
 
     // Chỉ tính cọc một lần trên tiền sân và các món đặt trước.
     return { lines, total, deposit: Math.round(total * 0.3) };
@@ -177,7 +158,7 @@ export function orderInfo(order)
     let html = `<p>${method} · ${paymentLabel(order)}</p>`;
     for (const [label, time] of [['Nhận sân', order.checkedInAt], ['Trả sân', order.checkedOutAt]])
     {
-        if (time) html += `<p>${label} lúc ${new Date(time).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</p>`;
+        if (time) html += `<p>${label} lúc ${dateTime(time)}</p>`;
     }
     if (order.cancelReason) html += `<p>Lý do hủy · ${safe(order.cancelReason)}</p>`;
     return html;
@@ -212,7 +193,7 @@ function paymentHistory(order)
     if (!payments.length) return '';
     const labels = { DEPOSIT: 'Đặt cọc', BALANCE: 'Thanh toán còn lại', REFUND: 'Hoàn tiền' };
     const rows = payments.map(payment => {
-        const date = new Date(payment.occurredAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+        const date = dateTime(payment.occurredAt);
         const method = payment.method === 'QR_TRANSFER' ? 'QR mô phỏng' : 'Tại sân';
         const amount = payment.kind === 'REFUND' ? -payment.amount : payment.amount;
         return billRow(labels[payment.kind] + ' · ' + method + ' · ' + date, amount);

@@ -1,5 +1,5 @@
 import {
-    page, root, readSession, saveSession, api, optionalApi, currentUser, sessionReady, showLoadError
+    byId, page, root, readSession, saveSession, api, optionalApi, currentUser, sessionReady, showError
 } from './common.js';
 
 export const fields = [];
@@ -11,6 +11,14 @@ const referenceRates = {
     7: [200000, 250000, 300000, 250000, 300000, 400000],
     11: [350000, 400000, 500000, 400000, 500000, 600000]
 };
+
+export function rateIndex(date, hour)
+{
+    const weekend = date.getDay() === 0 || date.getDay() === 6;
+    const offset = weekend ? 3 : 0;
+    if (hour < 16) return offset;
+    return hour < 18 ? offset + 1 : offset + 2;
+}
 
 export const openHour = 6;
 export const closeHour = 22;
@@ -48,6 +56,16 @@ export function startTime(date, hour)
     return new Date(Date.parse(date + 'T00:00:00+07:00') + hour * 3600000);
 }
 
+export function endTime(order)
+{
+    return startTime(order.date, order.hour + order.minutes / 60);
+}
+
+export function dateTime(value)
+{
+    return new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+}
+
 // Các bộ chọn ngày cần ngày, giờ trên đồng hồ Việt Nam dù trình duyệt ở múi giờ khác.
 export function vietnamNow()
 {
@@ -61,28 +79,26 @@ export function showConflict()
 }
 
 // Trang chủ gợi ý ba thời lượng. Trên lịch có thể chọn thêm từng 30 phút.
-export function validDuration(minutes)
+export function isDuration(minutes)
 {
     return minutes >= durations[0] && minutes <= (closeHour - openHour) * 60 && minutes % 30 === 0;
 }
 
-// Kiểm tra từng nửa giờ trong khoảng chơi.
+// Khi tải lại lịch vẫn cho giữ lựa chọn tạm chỉ có một ô.
+export function isFree(field, start, end)
+{
+    for (let hour = start; hour < end; hour += hourStep)
+    {
+        if (getState(field, hour) !== slotState.free) return false;
+    }
+    return true;
+}
+
 export function canBook(field, hour, minutes)
 {
     const end = hour + minutes / 60;
-    if (!validDuration(minutes) || hour % hourStep !== 0 || hour < openHour || end > closeHour)
-    {
-        return false;
-    }
-
-    for (let time = hour; time < end; time += hourStep)
-    {
-        if (getState(field, time) !== slotState.free)
-        {
-            return false;
-        }
-    }
-    return true;
+    return isDuration(minutes) && hour % hourStep === 0 && hour >= openHour &&
+        end <= closeHour && isFree(field, hour, end);
 }
 
 export function pad(number)
@@ -124,7 +140,7 @@ export function money(price)
 }
 
 // Truyền lựa chọn trên URL, không đưa dữ liệu cá nhân vào đây.
-export function makeQuery(id, date, hour, minutes)
+export function slotQuery(id, date, hour, minutes)
 {
     return `?field=${id}&date=${dateKey(date)}&hour=${hour}&duration=${minutes}`;
 }
@@ -141,12 +157,12 @@ export function readDate(value)
 
 export const playDate = readDate(params.get('date'));
 export const requestedDuration = Number(params.get('duration'));
-export let duration = validDuration(requestedDuration) ? requestedDuration : durations[0];
+export let duration = isDuration(requestedDuration) ? requestedDuration : durations[0];
 
 // Giữ cả khoảng chơi dài hơn 2 giờ khi đi từ lịch sang chi tiết sân.
-export function setupDuration(onChange)
+export function initDuration(onChange)
 {
-    const select = document.querySelector('#duration');
+    const select = byId('duration');
     const limit = Math.max(duration, durations[durations.length - 1]);
     for (let minutes = durations[0]; minutes <= limit; minutes += 30)
     {
@@ -163,13 +179,13 @@ export function setupDuration(onChange)
 
 export function isOverdue(order)
 {
-    return order.status === 'IN_USE' && startTime(order.date, order.hour + order.minutes / 60) <= new Date();
+    return order.status === 'IN_USE' && endTime(order) <= Date.now();
 }
 
 export function isExpired(order)
 {
     if (order.status === 'PENDING_CONFIRMATION' && !order.paid)
-        return startTime(order.date, order.hour + order.minutes / 60) <= new Date();
+        return endTime(order) <= Date.now();
     return order.status === 'EXPIRED' || (order.status === 'TEMP_LOCKED' &&
         Boolean(order.holdExpiresAt) && Date.parse(order.holdExpiresAt) <= Date.now());
 }
@@ -183,12 +199,19 @@ export const live = { fields: false, services: false, orders: false };
 let calendar = { slots: new Map() };
 export const slotState = { free: 0, booked: 1, maintenance: 2, inUse: 3, past: 4, held: 5, unknown: 6 };
 
-// Lập bảng tra một lần mỗi khi đổi ngày, thay vì tìm lại mọi đơn cho từng ô.
-function indexSlots(result)
+// Lịch chung của khách và quản lý. Ô thiếu dữ liệu không được coi là trống.
+export async function getSchedule(date)
 {
+    const key = dateKey(date);
+    const result = await api('/fields/schedule?date=' + key);
+    if (result.date !== key || result.hourStep !== hourStep || !Array.isArray(result.fields))
+        throw new Error('Sai định dạng lịch');
+
     const slots = new Map();
+    const overdue = new Set();
     for (const field of result.fields)
     {
+        if (field.overdue) overdue.add(field.id);
         const row = new Map();
         for (const slot of field.slots)
         {
@@ -199,23 +222,10 @@ function indexSlots(result)
         }
         slots.set(field.id, row);
     }
-    return slots;
+    return { midnight: startTime(key, 0).getTime(), slots, overdue };
 }
 
-// Chỉ lịch chung mới cho biết các giờ đã đặt của mọi khách hàng.
-export async function loadCalendar(date)
-{
-    const key = dateKey(date);
-    const result = await api('/fields/schedule?date=' + key);
-    if (result.date !== key || result.hourStep !== hourStep || !Array.isArray(result.fields))
-    {
-        throw new Error('Sai định dạng lịch');
-    }
-    const overdue = new Set(result.fields.filter(field => field.overdue).map(field => field.id));
-    return { midnight: Date.parse(key + 'T00:00:00+07:00'), slots: indexSlots(result), overdue };
-}
-
-export function setCalendar(value)
+export function setSchedule(value)
 {
     calendar = value;
 }
@@ -228,7 +238,7 @@ export function getState(field, hour)
     return calendar.midnight + hour * 3600000 < minute ? slotState.past : state;
 }
 
-export function normalizeOrder(row)
+export function readOrder(row)
 {
     return {
         ...row, name: row.contactName ?? row.name, phone: row.contactPhone ?? row.phone,
@@ -237,50 +247,45 @@ export function normalizeOrder(row)
     };
 }
 
-export async function fetchOrder(code)
-{
-    const row = await api('/bookings/' + encodeURIComponent(code));
-    if (row.code !== code || !row.bill) throw new Error('Phiếu trả về không hợp lệ.');
-    return normalizeOrder(row);
-}
-
-// Giữ mã yêu cầu khi thử lại sau lỗi mạng để tránh ghi nhận hai lần.
+// Giữ cùng mã cho lần thử lại sau lỗi mạng để tránh thu tiền hai lần.
 const requests = new Map();
 
-export async function updateBooking(code, action, body, method)
+function requestId()
 {
-    const path = '/bookings/' + encodeURIComponent(code) + '/' + action;
-    const payment = ['simulate-qr', 'deposit', 'collect-payment', 'cancel'].includes(action);
-    if (payment)
+    if (crypto.randomUUID) return crypto.randomUUID();
+    // getRandomValues vẫn dùng được khi demo qua HTTP trong mạng nội bộ.
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const hex = Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
+    return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+
+export async function orderApi(code, action, body, method)
+{
+    const path = '/bookings/' + encodeURIComponent(code) + (action ? '/' + action : '');
+    if (['simulate-qr', 'deposit', 'collect-payment', 'cancel'].includes(action))
     {
-        if (!requests.has(path))
-        {
-            const bytes = crypto.getRandomValues(new Uint8Array(16));
-            bytes[6] = (bytes[6] & 15) | 64;
-            bytes[8] = (bytes[8] & 63) | 128;
-            const hex = Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
-            requests.set(path, [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16),
-                hex.slice(16, 20), hex.slice(20)].join('-'));
-        }
+        if (!requests.has(path)) requests.set(path, requestId());
         body = { ...body, requestId: requests.get(path) };
     }
     const row = await api(path, body, method);
-    if (row.code !== code || !row.bill) throw new Error('Phản hồi không hợp lệ.');
+    if (row.code !== code || !row.bill) throw new Error('Phiếu trả về không hợp lệ.');
     requests.delete(path);
-    return normalizeOrder(row);
+    return readOrder(row);
 }
 
-export async function readOrders(canApply = () => true)
+export async function loadOrders(canApply = () => true)
 {
     const data = await optionalApi(page === 'admin' ? '/bookings' : '/bookings/my');
     if (data === null || !canApply()) return false;
     if (!Array.isArray(data)) throw new Error('Sai định dạng danh sách đơn');
     live.orders = true;
-    bookings.splice(0, bookings.length, ...data.map(normalizeOrder));
+    bookings.splice(0, bookings.length, ...data.map(readOrder));
     return true;
 }
 
-async function loadFields()
+async function getFields()
 {
     let rows;
     try { rows = await optionalApi('/fields'); }
@@ -305,9 +310,10 @@ async function loadServices()
     if (live.services) services = catalog;
 }
 
-async function loadCatalog()
+export async function loadFields()
 {
-    const rows = await loadFields();
+    const rows = await getFields();
+    fields.length = 0;
     const rates = readSession('vnuaReferenceRates', {});
     const holds = readSession('vnuaMaintenance', {});
     for (const row of rows)
@@ -323,36 +329,35 @@ async function loadCatalog()
     }
 }
 
-export async function refreshFields()
+// Giữ thứ tự sân và lựa chọn hiện tại khi nhận dữ liệu mới.
+export function updateFields(rows)
 {
-    fields.length = 0;
-    await loadCatalog();
-    return fields;
+    const latest = new Map(rows.map(row => [row.id, row]));
+    for (const field of fields) Object.assign(field, latest.get(field.id));
 }
 
-export async function startPage(init, onExpiry)
+export async function initPage(init, onExpiry)
 {
     if (!await sessionReady) return;
     try
     {
-        const saved = readSession('vnuaReceipts');
-        if (currentUser && saved?.userId === currentUser.id && Array.isArray(saved.bookings))
-        {
+        const saved = currentUser && readSession('vnuaReceipts');
+        if (saved && saved.userId === currentUser.id && Array.isArray(saved.bookings))
             bookings.push(...saved.bookings);
-        }
         if (page === 'payment' && params.has('code')) return init();
-        const tasks = [loadCatalog()];
+        const tasks = [];
+        if (page !== 'my-bookings') tasks.push(loadFields());
         if (['admin', 'booking', 'payment'].includes(page)) tasks.push(loadServices());
-        if (['admin', 'my-bookings'].includes(page)) tasks.push(readOrders());
+        if (['admin', 'my-bookings'].includes(page)) tasks.push(loadOrders());
         if (['field-detail', 'booking', 'payment'].includes(page))
         {
-            tasks.push(loadCalendar(playDate).then(setCalendar));
+            tasks.push(getSchedule(playDate).then(setSchedule));
         }
         await Promise.all(tasks);
     }
     catch
     {
-        showLoadError();
+        showError();
         return;
     }
     if (!fields.length && !['my-bookings', 'admin', 'payment'].includes(page))

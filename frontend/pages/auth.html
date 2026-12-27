@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Đăng nhập | VNUA Sports</title>
     <link rel="stylesheet" href="../css/common.css">
-    <script type="module" src="../js/auth.js"></script>
+    <script type="module" src="../js/common.js"></script>
 </head>
 
 <body data-page="auth">
@@ -23,7 +23,7 @@
             <section class="panel stack">
                 <h2 data-step="login">Thông tin đăng nhập</h2>
                 <h2 data-step="register" hidden>Tạo tài khoản</h2>
-                <!-- Hai chế độ dùng chung email và mật khẩu, chỉ đăng ký mới cần họ tên. -->
+                <!-- Hai chế độ dùng chung email và mật khẩu, chỉ đăng ký mới cần họ tên và số điện thoại. -->
                 <form class="stack" id="account">
                     <label data-step="register" hidden>
                         <span>Họ và tên</span>
@@ -33,6 +33,20 @@
                             autocomplete="name"
                             required
                             pattern=".*\S.*"
+                            disabled
+                        >
+                    </label>
+
+                    <label data-step="register" hidden>
+                        <span>Số điện thoại</span>
+                        <input
+                            id="phone"
+                            type="tel"
+                            autocomplete="tel"
+                            placeholder="Nhập số điện thoại của bạn"
+                            pattern="(0|\+84)[0-9]{9}"
+                            title="Nhập 10 chữ số bắt đầu bằng 0 hoặc dùng đầu số +84"
+                            required
                             disabled
                         >
                     </label>

@@ -501,6 +501,7 @@ paths:
         - Kiểm tra giờ bắt đầu chưa qua theo giờ Việt Nam, kể cả khi dùng timeSlotIds (`06:00 - 22:00`, `minutes >= 60`, bội số `30`).
         - Nếu chọn `AT_FIELD` (`Tại sân`): tạo đơn ở trạng thái `PENDING_CONFIRMATION`, `paid = 0`. Tự hết hạn khi hết giờ thuê nếu chưa xác nhận và chưa nhận tiền.
         - Nếu chọn `QR_TRANSFER` (`QR`): tạo đơn ở trạng thái tạm khóa `TEMP_LOCKED` với `holdExpiresAt = now + 10 phút` để giữ slot chờ thanh toán QR; sau khi gọi `/bookings/{code}/simulate-qr` (hoặc callback thanh toán) chuyển thành `CONFIRMED`. Nếu quá `holdExpiresAt` chưa thanh toán, worker/cronjob tự động chuyển đơn sang `EXPIRED` và mở lại slot.
+        - FE gửi `expectedBill` theo số tiền khách đã xác nhận. Nếu tổng hoặc cọc khác với số tiền máy chủ tính trong giao dịch, trả `409` với `errors.code = PRICE_CHANGED` và hóa đơn mới ở `errors.bill`. Không tạo đơn hoặc giữ chỗ cho đến khi khách xác nhận lại.
         - Nếu bất kỳ slot 30 phút nào trong khoảng đặt đã có người giữ hoặc sân đang bảo trì, server phải trả về `409 Conflict` (tương thích kiểm thử tải `tests/concurrency-k6/booking-conflict.js`).
       operationId: createBooking
       security:
@@ -1159,6 +1160,14 @@ components:
           example: false
         message:
           type: string
+        errors:
+          type: object
+          properties:
+            code:
+              type: string
+              example: PRICE_CHANGED
+            bill:
+              $ref: '#/components/schemas/Bill'
         error:
           type: object
           properties:
@@ -1617,6 +1626,19 @@ components:
             $ref: '#/components/schemas/BookingServiceInput'
         paymentMethod:
           $ref: '#/components/schemas/PaymentMethod'
+        expectedBill:
+          type: object
+          description: Số tiền khách đã xác nhận, chỉ dùng để đối chiếu. Có thể bỏ qua với ứng dụng cũ.
+          required: [total, deposit]
+          properties:
+            total:
+              type: integer
+              minimum: 0
+              example: 355000
+            deposit:
+              type: integer
+              minimum: 0
+              example: 106500
 
     Booking:
       type: object
