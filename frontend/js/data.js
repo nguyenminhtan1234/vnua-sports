@@ -1,12 +1,16 @@
 import {
-    page, root, readSession, saveSession, optionalApi, currentUser, sessionReady, showLoadError
+    page, root, readSession, saveSession, api, optionalApi, currentUser, sessionReady, showLoadError
 } from './common.js';
 
 export const fields = [];
 export const bookings = [];
 // Chỉ dùng giá tham khảo khi chưa nhận được bảng giá của sân.
 // Ba giá đầu cho ngày thường, ba giá sau cho cuối tuần.
-export const referenceRates = [200000, 250000, 300000, 250000, 300000, 400000];
+const referenceRates = {
+    5: [150000, 180000, 220000, 180000, 220000, 260000],
+    7: [200000, 250000, 300000, 250000, 300000, 400000],
+    11: [350000, 400000, 500000, 400000, 500000, 600000]
+};
 
 export const openHour = 6;
 export const closeHour = 22;
@@ -30,6 +34,7 @@ const statusLabels = {
 
 export function orderStatus(order)
 {
+    if (isOverdue(order)) return 'Đang sử dụng · Quá giờ';
     return isExpired(order) ? statusLabels.EXPIRED : statusLabels[order.status] || order.status;
 }
 
@@ -40,9 +45,14 @@ export function orderTime(order)
 
 export function startTime(date, hour)
 {
-    const time = new Date(date + 'T00:00:00');
-    time.setMinutes(hour * 60);
-    return time;
+    return new Date(Date.parse(date + 'T00:00:00+07:00') + hour * 3600000);
+}
+
+// Các bộ chọn ngày cần ngày, giờ trên đồng hồ Việt Nam dù trình duyệt ở múi giờ khác.
+export function vietnamNow()
+{
+    const vn = new Date(Date.now() + 7 * 3600000);
+    return new Date(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate(), vn.getUTCHours(), vn.getUTCMinutes());
 }
 
 export function showConflict()
@@ -120,7 +130,7 @@ export function makeQuery(id, date, hour, minutes)
 }
 
 export const params = new URLSearchParams(location.search);
-export const today = new Date();
+export const today = vietnamNow();
 today.setHours(0, 0, 0, 0);
 
 export function readDate(value)
@@ -151,9 +161,15 @@ export function setupDuration(onChange)
     return select;
 }
 
-// Chỉ giữ phiếu do POST /bookings trả về trong phiên của người đặt.
+export function isOverdue(order)
+{
+    return order.status === 'IN_USE' && startTime(order.date, order.hour + order.minutes / 60) <= new Date();
+}
+
 export function isExpired(order)
 {
+    if (order.status === 'PENDING_CONFIRMATION' && !order.paid)
+        return startTime(order.date, order.hour + order.minutes / 60) <= new Date();
     return order.status === 'EXPIRED' || (order.status === 'TEMP_LOCKED' &&
         Boolean(order.holdExpiresAt) && Date.parse(order.holdExpiresAt) <= Date.now());
 }
@@ -164,7 +180,7 @@ export function saveBookings(rows = bookings)
 }
 
 export const live = { fields: false, services: false, orders: false };
-export let calendar = { slots: null, orders: new Map() };
+let calendar = { slots: new Map() };
 export const slotState = { free: 0, booked: 1, maintenance: 2, inUse: 3, past: 4, held: 5, unknown: 6 };
 
 // Lập bảng tra một lần mỗi khi đổi ngày, thay vì tìm lại mọi đơn cho từng ô.
@@ -186,31 +202,17 @@ function indexSlots(result)
     return slots;
 }
 
-function indexOrders(key)
-{
-    const rows = new Map();
-    for (const order of bookings)
-    {
-        if (order.date !== key || order.status === 'CANCELLED' || isExpired(order)) continue;
-        if (!rows.has(order.fieldId)) rows.set(order.fieldId, []);
-        rows.get(order.fieldId).push(order);
-    }
-    return rows;
-}
-
+// Chỉ lịch chung mới cho biết các giờ đã đặt của mọi khách hàng.
 export async function loadCalendar(date)
 {
     const key = dateKey(date);
-    const result = await optionalApi('/fields/schedule?date=' + key);
-    if (result && (result.date !== key || result.hourStep !== hourStep || !Array.isArray(result.fields)))
+    const result = await api('/fields/schedule?date=' + key);
+    if (result.date !== key || result.hourStep !== hourStep || !Array.isArray(result.fields))
     {
         throw new Error('Sai định dạng lịch');
     }
-    return {
-        midnight: startTime(key, 0).getTime(),
-        slots: result ? indexSlots(result) : null,
-        orders: indexOrders(key)
-    };
+    const overdue = new Set(result.fields.filter(field => field.overdue).map(field => field.id));
+    return { midnight: Date.parse(key + 'T00:00:00+07:00'), slots: indexSlots(result), overdue };
 }
 
 export function setCalendar(value)
@@ -218,20 +220,12 @@ export function setCalendar(value)
     calendar = value;
 }
 
-// Ưu tiên trạng thái máy chủ. Chỉ suy ra lịch từ phiếu khi API lịch chưa có.
 export function getState(field, hour)
 {
-    const { slots, orders, midnight } = calendar;
-    const state = slots?.get(field.id)?.get(hour);
-    const order = state == null && orders.get(field.id)?.find(item =>
-        hour >= item.hour && hour < item.hour + item.minutes / 60 && !isExpired(item));
-
-    if (state === slotState.inUse || order?.status === 'IN_USE') return slotState.inUse;
-    const currentMinute = Math.floor(Date.now() / 60000) * 60000;
-    if (midnight + hour * 3600000 < currentMinute) return slotState.past;
-    if (slots && state !== slotState.free) return state ?? slotState.unknown;
-    if (!slots && order) return order.status === 'TEMP_LOCKED' ? slotState.held : slotState.booked;
-    return field.maintenance ? slotState.maintenance : slotState.free;
+    const state = calendar.slots.get(field.id)?.get(hour) ?? slotState.unknown;
+    if (state !== slotState.free) return state;
+    const minute = Math.floor(Date.now() / 60000) * 60000;
+    return calendar.midnight + hour * 3600000 < minute ? slotState.past : state;
 }
 
 export function normalizeOrder(row)
@@ -243,18 +237,59 @@ export function normalizeOrder(row)
     };
 }
 
-async function readOrders()
+export async function fetchOrder(code)
+{
+    const row = await api('/bookings/' + encodeURIComponent(code));
+    if (row.code !== code || !row.bill) throw new Error('Phiếu trả về không hợp lệ.');
+    return normalizeOrder(row);
+}
+
+// Giữ mã yêu cầu khi thử lại sau lỗi mạng để tránh ghi nhận hai lần.
+const requests = new Map();
+
+export async function updateBooking(code, action, body, method)
+{
+    const path = '/bookings/' + encodeURIComponent(code) + '/' + action;
+    const payment = ['simulate-qr', 'deposit', 'collect-payment', 'cancel'].includes(action);
+    if (payment)
+    {
+        if (!requests.has(path))
+        {
+            const bytes = crypto.getRandomValues(new Uint8Array(16));
+            bytes[6] = (bytes[6] & 15) | 64;
+            bytes[8] = (bytes[8] & 63) | 128;
+            const hex = Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
+            requests.set(path, [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16),
+                hex.slice(16, 20), hex.slice(20)].join('-'));
+        }
+        body = { ...body, requestId: requests.get(path) };
+    }
+    const row = await api(path, body, method);
+    if (row.code !== code || !row.bill) throw new Error('Phản hồi không hợp lệ.');
+    requests.delete(path);
+    return normalizeOrder(row);
+}
+
+export async function readOrders(canApply = () => true)
 {
     const data = await optionalApi(page === 'admin' ? '/bookings' : '/bookings/my');
-    if (data === null) return;
+    if (data === null || !canApply()) return false;
     if (!Array.isArray(data)) throw new Error('Sai định dạng danh sách đơn');
     live.orders = true;
     bookings.splice(0, bookings.length, ...data.map(normalizeOrder));
+    return true;
 }
 
 async function loadFields()
 {
-    const rows = await optionalApi('/fields');
+    let rows;
+    try { rows = await optionalApi('/fields'); }
+    catch (error)
+    {
+        // Trang chủ có thể xem danh mục khi mất kết nối. Đặt sân vẫn phải đọc lịch chung.
+        if (page !== 'home' || (error.status && error.status < 500)) throw error;
+        rows = null;
+    }
     live.fields = rows !== null;
     if (live.fields) return rows;
 
@@ -265,7 +300,7 @@ async function loadFields()
 
 async function loadServices()
 {
-    const catalog = await optionalApi('/services');
+    const catalog = await optionalApi(page === 'admin' ? '/services?includeInactive=true' : '/services');
     live.services = catalog !== null;
     if (live.services) services = catalog;
 }
@@ -278,11 +313,12 @@ async function loadCatalog()
     for (const row of rows)
     {
         const maintenance = row.maintenance ?? (row.status !== 'AVAILABLE');
+        const players = row.players ?? Number(row.type.split('v')[0]);
         fields.push({
-            ...row, players: row.players ?? Number(row.type.split('v')[0]),
+            ...row, players,
             originalMaintenance: maintenance,
             maintenance: maintenance || (!live.fields && Boolean(holds[row.id])),
-            rates: row.rates ?? rates[row.id] ?? [...referenceRates]
+            rates: (!live.fields && rates[row.id]) || row.rates || [...referenceRates[players]]
         });
     }
 }
@@ -304,11 +340,11 @@ export async function startPage(init, onExpiry)
         {
             bookings.push(...saved.bookings);
         }
+        if (page === 'payment' && params.has('code')) return init();
         const tasks = [loadCatalog()];
         if (['admin', 'booking', 'payment'].includes(page)) tasks.push(loadServices());
         if (['admin', 'my-bookings'].includes(page)) tasks.push(readOrders());
-        const receipt = page === 'payment' && params.has('code');
-        if (['field-detail', 'booking', 'payment'].includes(page) && !receipt)
+        if (['field-detail', 'booking', 'payment'].includes(page))
         {
             tasks.push(loadCalendar(playDate).then(setCalendar));
         }
@@ -330,7 +366,10 @@ export async function startPage(init, onExpiry)
     if (!onExpiry) return;
     for (const order of bookings)
     {
-        if (!order.holdExpiresAt || isExpired(order)) continue;
-        setTimeout(() => onExpiry(order), Date.parse(order.holdExpiresAt) - Date.now() + 50);
+        if (order.status !== 'TEMP_LOCKED' || !order.holdExpiresAt || isExpired(order)) continue;
+        setTimeout(() => {
+            const current = bookings.find(item => item.code === order.code);
+            if (current && isExpired(current)) onExpiry(current);
+        }, Date.parse(order.holdExpiresAt) - Date.now() + 50);
     }
 }

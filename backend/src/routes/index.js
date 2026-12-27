@@ -68,7 +68,6 @@ async function defaultHealthCheck() {
 export function createApiRouter({
   authService,
   bookingService,
-  scheduleService,
   pricingService,
   statsService,
   fieldService,
@@ -101,7 +100,7 @@ export function createApiRouter({
 
   router.use('/auth', createAuthRouter(authService));
   router.use('/bookings', createBookingRouter(bookingService));
-  router.use('/schedule', createScheduleRouter(scheduleService));
+  router.use('/schedule', createScheduleRouter(fieldService));
   router.use('/pricing', createPricingRouter(pricingService));
   router.use('/fields', createFieldRouter(fieldService));
   router.use('/services', createServiceRouter(serviceService));

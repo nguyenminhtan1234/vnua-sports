@@ -1,79 +1,19 @@
-import { sendSuccess } from '../utils/apiResponse.js';
-
-function getUserId(req) {
-  return req.user?.id ?? req.user?.userId ?? req.user?.sub ?? null;
-}
+import { sendError, sendSuccess } from '../utils/apiResponse.js';
 
 export function createScheduleController(scheduleService) {
-  return {
-    getSchedule(req, res, next) {
-      try {
-        const { date, courtId, sportType } = req.query;
-        const data = scheduleService.getSchedule({ date, courtId, sportType });
-        return sendSuccess(res, 200, 'Lấy lịch sân thành công', data);
-      } catch (err) {
-        return next(err);
-      }
-    },
+  async function getSchedule(req, res, next) {
+    try {
+      const data = await scheduleService.getSchedule(req.query);
+      res.set('Cache-Control', 'no-store');
+      return sendSuccess(res, 200, 'Lấy lịch sân thành công', data);
+    } catch (err) {
+      return next(err);
+    }
+  }
 
-    lockSlot(req, res, next) {
-      try {
-        const { date, courtId, slotId, ttlSeconds } = req.body || {};
-        const data = scheduleService.lockSlot({
-          date,
-          courtId,
-          slotId,
-          ttlSeconds,
-          userId: getUserId(req),
-        });
-        return sendSuccess(res, 200, 'Tạm khóa khung giờ thành công', data);
-      } catch (err) {
-        return next(err);
-      }
-    },
+  function retiredAction(_req, res) {
+    return sendError(res, 410, 'Đã ngừng thao tác lịch mẫu. Dùng /api/bookings để giữ, đặt hoặc hủy sân.');
+  }
 
-    unlockSlot(req, res, next) {
-      try {
-        const { date, courtId, slotId } = req.body || {};
-        const data = scheduleService.unlockSlot({
-          date,
-          courtId,
-          slotId,
-          userId: getUserId(req),
-        });
-        return sendSuccess(res, 200, 'Mở khóa khung giờ thành công', data);
-      } catch (err) {
-        return next(err);
-      }
-    },
-
-    bookSlot(req, res, next) {
-      try {
-        const { date, courtId, slotId } = req.body || {};
-        const data = scheduleService.bookSlot({
-          date,
-          courtId,
-          slotId,
-          userId: getUserId(req),
-        });
-        return sendSuccess(res, 201, 'Đặt sân thành công', data);
-      } catch (err) {
-        return next(err);
-      }
-    },
-
-    cancelBooking(req, res, next) {
-      try {
-        const { date, courtId, slotId } = req.body || {};
-        const data = scheduleService.cancelBooking({
-          date,
-          courtId,
-          slotId,
-        });
-        return sendSuccess(res, 200, 'Hủy đặt sân thành công', data);
-      } catch (err) {
-        return next(err);
-      }
-    },
-  };
+  return { getSchedule, retiredAction };
 }

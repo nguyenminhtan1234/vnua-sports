@@ -26,8 +26,8 @@
                     </label>
                     <label class="choice">
                         <input type="radio" name="method" value="QR_TRANSFER">
-                        <strong>Giữ chỗ 10 phút</strong>
-                        <span>Đơn QR chỉ tạm giữ chỗ. Chưa hỗ trợ thanh toán trực tuyến.</span>
+                        <strong>Đặt cọc QR mô phỏng</strong>
+                        <span>Giữ chỗ trong 10 phút. Chỉ dùng để thử, không chuyển tiền.</span>
                     </label>
                 </form>
                 <a class="link" href="booking.html" data-keep>Sửa thông tin đặt sân</a>
@@ -37,15 +37,26 @@
             <section class="panel stack" id="receipt" hidden>
                 <h2>Mã đặt sân</h2>
                 <strong class="code ticket" id="code"></strong>
-                <strong id="holdClock" role="timer"></strong>
+                <div id="qrDemo" class="stack" hidden>
+                    <img src="../assets/qr.svg" width="140" height="140" alt="Mã QR minh họa">
+                    <strong>Tiền cọc mô phỏng · <span id="qrAmount"></span></strong>
+                    <span class="muted">Mã minh họa, không chuyển tiền thật.</span>
+                    <strong id="holdClock" role="timer"></strong>
+                    <button type="button" class="button" id="simulate">Mô phỏng đặt cọc thành công</button>
+                    <button type="button" class="link" id="cancelHold">Hủy giữ chỗ</button>
+                </div>
                 <p id="receiptInfo">Vui lòng xuất trình mã đặt sân để quản lý xác nhận tại quầy.</p>
+                <div id="paymentInfo"></div>
+                <p role="status" id="receiptMessage"></p>
+                <button type="button" id="refreshOrder" class="link">Kiểm tra trạng thái</button>
+                <a class="link" href="schedule.html" id="rebook" hidden>Chọn lại lịch sân</a>
                 <a class="button" id="orders"></a>
                 <a class="link" href="../index.html">Về trang chủ</a>
             </section>
             <aside class="side stack">
                 <h2>Chi phí dự kiến</h2>
                 <div id="summary" class="stack"></div>
-                <p class="muted">Giá và dịch vụ chỉ để tham khảo. Máy chủ chỉ ghi nhận sân, thời gian, tài khoản và phương thức đặt.</p>
+                <p class="muted">Đang cập nhật báo giá…</p>
             </aside>
         </div>
     </main>

@@ -27,15 +27,21 @@ export const RATE_BANDS = Object.freeze([
   Object.freeze({ rateIndex: 5, dayGroup: 'WEEKEND', timeRange: '18:00 – 22:00', tier: 'GOLDEN', isGoldenHour: true }),
 ]);
 
-/**
- * Bảng giá mặc định khớp với dữ liệu mẫu trong `database/01_QLSANBONG.sql` và `frontend/js/data.js`.
- */
-export const DEFAULT_FIELD_RATES = Object.freeze({
-  1: Object.freeze([200000, 250000, 300000, 250000, 300000, 400000]),
-  2: Object.freeze([150000, 180000, 220000, 180000, 220000, 260000]),
-  3: Object.freeze([220000, 280000, 350000, 270000, 330000, 420000]),
-  4: Object.freeze([350000, 400000, 500000, 400000, 500000, 600000]),
-});
+// Dùng chung cho danh mục sân, báo giá và tạo đơn khi sân chưa lưu đủ sáu đơn giá.
+const RATES_BY_TYPE = {
+  '5v5': [150000, 180000, 220000, 180000, 220000, 260000],
+  '7v7': [200000, 250000, 300000, 250000, 300000, 400000],
+  '11v11': [350000, 400000, 500000, 400000, 500000, 600000],
+};
+
+export function defaultRatesForType(type) {
+  const rates = RATES_BY_TYPE[String(type).toLowerCase()];
+  if (!Array.isArray(rates)) throw new AppError(400, 'Loại sân không có giá mặc định');
+  return [...rates];
+}
+
+// Dữ liệu cho bộ kiểm thử không kết nối SQL. API thật đọc loại sân từ fields.
+const TEST_RATES = { 1: RATES_BY_TYPE['7v7'], 2: RATES_BY_TYPE['5v5'], 3: RATES_BY_TYPE['11v11'] };
 
 /**
  * Danh mục dịch vụ mặc định khớp với `dbo.Services` trong `database/01_QLSANBONG.sql`.
@@ -173,7 +179,7 @@ export function normalizeSlotWindow({ hour, minutes, timeSlotIds }, { allowShort
     }
     const startSlot = Math.round((startHour - OPEN_HOUR) * 2);
     const slotCount = durationMinutes / 30;
-    slotIndices = Number.isInteger(slotCount) && slotCount > 0
+    slotIndices = Number.isInteger(slotCount) && slotCount > 0 && durationMinutes <= MAX_DURATION_MINUTES
       ? Array.from({ length: slotCount }, (_, i) => startSlot + i)
       : [];
   } else {
@@ -378,7 +384,7 @@ export function calculateBill({
  * Tạo service tính giá có thể inject nguồn dữ liệu bảng giá/dịch vụ từ DB hoặc in-memory.
  */
 export function createPricingService({
-  fieldRatesMap = DEFAULT_FIELD_RATES,
+  fieldRatesMap = TEST_RATES,
   servicesCatalog = DEFAULT_SERVICES,
   getFieldRates: customGetFieldRates,
   getServices: customGetServices,
@@ -500,12 +506,12 @@ async function readFieldRatesFromDb(fieldId, executor = null) {
     return arr;
   }
 
-  const fieldRes = await exec('SELECT id FROM fields WHERE id = @p1', [fieldId]);
+  const fieldRes = await exec('SELECT id, type FROM fields WHERE id = @p1', [fieldId]);
   if (!fieldRes.rows || fieldRes.rows.length === 0) {
     return null;
   }
 
-  return DEFAULT_FIELD_RATES[fieldId] ? [...DEFAULT_FIELD_RATES[fieldId]] : [...DEFAULT_FIELD_RATES[1]];
+  return defaultRatesForType(fieldRes.rows[0].type);
 }
 
 /**

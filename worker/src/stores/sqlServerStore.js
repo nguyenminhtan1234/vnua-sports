@@ -42,7 +42,7 @@ function parseSqlServerUrl(url) {
 
 /**
  * Store SQL Server thực thi nguyên tử trong 1 transaction:
- * chỉ hủy đơn `TEMP_LOCKED` có `hold_expires_at < cutoff` và giải phóng đúng các slot thuộc đơn đó.
+ * hết thời gian giữ QR hoặc hết giờ thuê mà chưa được xác nhận và chưa nhận tiền.
  */
 export class SqlServerBookingStore {
   constructor(pool, sql) {
@@ -71,12 +71,14 @@ export class SqlServerBookingStore {
       const expiredRes = await expireReq.query(`
         UPDATE bookings
         SET status = @expiredStatus,
-            cancel_reason = @cancelReason,
-            updated_at = GETDATE()
+            cancel_reason = CASE WHEN status = 'PENDING_CONFIRMATION'
+                                 THEN N'Hết giờ thuê khi chưa xác nhận và chưa cọc' ELSE @cancelReason END,
+            updated_at = SYSUTCDATETIME()
         OUTPUT INSERTED.id, INSERTED.code
-        WHERE status = @tempLockedStatus
-          AND hold_expires_at IS NOT NULL
-          AND hold_expires_at < @cutoff;
+        WHERE (status = @tempLockedStatus AND hold_expires_at <= @cutoff)
+           OR (status = 'PENDING_CONFIRMATION' AND ISNULL(paid, 0) = 0
+               AND DATEADD(minute, CAST(start_hour * 60 AS int) + minutes,
+                   TRY_CONVERT(datetime2, booking_date, 23)) <= DATEADD(hour, 7, @cutoff));
       `);
 
       const expiredRows = expiredRes.recordset || [];

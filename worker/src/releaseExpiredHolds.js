@@ -1,12 +1,6 @@
 import { DEFAULT_CANCEL_REASON, DEFAULT_CRON_INTERVAL_MS } from './constants.js';
 
-/**
- * Quét và hủy các đơn ở trạng thái TEMP_LOCKED đã quá hạn `holdExpiresAt < now`,
- * đồng thời giải phóng toàn bộ slot gắn với các đơn vừa hết hạn đó.
- *
- * Việc kiểm tra & cập nhật `status = 'TEMP_LOCKED' AND holdExpiresAt < now` được
- * thực thi nguyên tử ở tầng store để tránh giải phóng nhầm đơn vừa thanh toán thành công.
- */
+// Store kiểm tra trạng thái trong transaction, tránh hủy đơn vừa được thanh toán hoặc xác nhận.
 export async function releaseExpiredHolds({
   store,
   now = new Date(),
@@ -25,7 +19,7 @@ export async function releaseExpiredHolds({
   const result = await store.releaseExpiredTempLocked(cutoff, cancelReason);
   if (result.expiredCount > 0) {
     logger.info?.(
-      `[Worker] Đã hủy ${result.expiredCount} đơn TEMP_LOCKED quá hạn (${result.expiredCodes.join(', ')}) và mở lại ${result.releasedSlotKeys.length} slot.`
+      `[Worker] Đã hủy ${result.expiredCount} đơn quá hạn (${result.expiredCodes.join(', ')}) và mở lại ${result.releasedSlotKeys.length} slot.`
     );
   }
   return result;

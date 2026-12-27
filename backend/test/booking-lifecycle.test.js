@@ -61,6 +61,13 @@ function createLifecycleMockStore() {
       return { rows: [] };
     }
 
+    if (norm.includes('slot_index < @p2')) {
+      for (let i = bookingSlots.length - 1; i >= 0; i--) {
+        if (bookingSlots[i].booking_id === params[0] && bookingSlots[i].slot_index < params[1]) bookingSlots.splice(i, 1);
+      }
+      return { rows: [] };
+    }
+
     if (norm.startsWith('DELETE FROM booking_slots WHERE booking_id')) {
       for (let i = bookingSlots.length - 1; i >= 0; i--) {
         if (params.includes(bookingSlots[i].booking_id)) {
@@ -180,17 +187,21 @@ function createLifecycleMockStore() {
     if (norm.startsWith('SELECT id, booking_id, start_slot, slot_count, rate_index, unit_price, amount FROM dbo.booking_lines')) {
       return {
         rows: bookingLines
-          .filter((l) => l.booking_id === params[0])
+          .filter((l) => params.includes(l.booking_id))
           .sort((a, b) => a.start_slot - b.start_slot),
       };
     }
 
     if (norm.startsWith('SELECT id, booking_id, service_id, name_snapshot, unit_price, quantity, phase FROM dbo.booking_extras')) {
-      return { rows: bookingExtras.filter((e) => e.booking_id === params[0]) };
+      return { rows: bookingExtras.filter((e) => params.includes(e.booking_id)) };
     }
 
     if (norm.startsWith('SELECT id, booking_id, kind, amount, method, status, request_id FROM dbo.payments')) {
       return { rows: payments.filter((p) => p.request_id === params[0]) };
+    }
+
+    if (norm.startsWith('SELECT booking_id, kind, amount, method, occurred_at FROM dbo.payments')) {
+      return { rows: payments.filter(p => params.includes(p.booking_id) && p.status === 'SUCCESS') };
     }
 
     if (norm.startsWith('INSERT INTO dbo.payments')) {
@@ -277,7 +288,7 @@ function createLifecycleMockStore() {
     query,
   });
 
-  return { db: { query }, txFactory, bookings, payments };
+  return { db: { query }, txFactory, bookings, payments, bookingSlots };
 }
 
 describe('Booking State Machine, ON_SITE Extras & Payment Idempotency', () => {
@@ -288,6 +299,20 @@ describe('Booking State Machine, ON_SITE Extras & Payment Idempotency', () => {
   let customer2Token;
   let store;
   let currentTime;
+
+  it('rejects past starts, non-30 minute steps and single-slot bookings in both formats', async () => {
+    for (const window of [
+      { date: '2026-12-25', hour: 20, minutes: 60 }, { hour: 7.5, minutes: 60 },
+      { timeSlotIds: [1, 2] }, { timeSlotIds: [8] }, { hour: 10, minutes: 30 }, { hour: 12, minutes: 65 },
+    ]) {
+      const res = await fetch(`${baseUrl}/bookings`, {
+        method: 'POST', headers: { Authorization: `Bearer ${customer1Token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fieldId: 1, date: '2026-12-26', contactName: 'Test', contactPhone: '0900000000', ...window }),
+      });
+      assert.equal(res.status, 400, JSON.stringify(window));
+    }
+    assert.equal(store.bookings.length, 0);
+  });
 
   before(async () => {
     currentTime = new Date('2026-12-26T08:00:00+07:00');
@@ -374,7 +399,11 @@ describe('Booking State Machine, ON_SITE Extras & Payment Idempotency', () => {
       body: JSON.stringify({ paymentMethod: 'AT_FIELD' }),
     });
     assert.equal(dep1.status, 200);
-    assert.equal((await dep1.json()).data.paid, 81000);
+    const receipt = (await dep1.json()).data;
+    assert.equal(receipt.paid, 81000);
+    assert.equal(receipt.payments[0].kind, 'DEPOSIT');
+    assert.equal(receipt.payments[0].amount, 81000);
+    assert.ok(!('request_id' in receipt.payments[0]));
 
     const dep2 = await fetch(`${baseUrl}/bookings/${created.code}/deposit`, {
       method: 'PATCH',
@@ -395,6 +424,7 @@ describe('Booking State Machine, ON_SITE Extras & Payment Idempotency', () => {
       headers: { Authorization: `Bearer ${ownerToken}` },
     });
     assert.equal(checkInRes.status, 200);
+    assert.deepEqual(store.bookingSlots.map(s => s.slot_index).sort((a,b) => a-b), [4,5,6,7,8,9]);
     assert.equal((await checkInRes.json()).data.status, 'IN_USE');
 
     // 5. OWNER updates ON_SITE extras twice (overwrites, does not double-count, keeps deposit/paid)
@@ -420,6 +450,7 @@ describe('Booking State Machine, ON_SITE Extras & Payment Idempotency', () => {
       headers: { Authorization: `Bearer ${ownerToken}` },
     });
     assert.equal(checkOutRes.status, 200);
+    assert.deepEqual(store.bookingSlots.map(s => s.slot_index), [8, 9]);
     assert.equal((await checkOutRes.json()).data.status, 'PENDING_PAYMENT');
 
     // 7. OWNER collect-payment idempotently -> COMPLETED
@@ -506,6 +537,9 @@ describe('Booking State Machine, ON_SITE Extras & Payment Idempotency', () => {
     const cancelledData = (await cancelRes.json()).data;
     assert.equal(cancelledData.status, 'CANCELLED');
     assert.equal(cancelledData.paid, 0);
+    assert.equal(cancelledData.remaining, 0);
+    assert.equal(cancelledData.bill.remaining, 0);
+    assert.deepEqual(cancelledData.payments.map(p => p.kind), ['DEPOSIT', 'REFUND']);
     assert.equal(store.payments.some((p) => p.booking_id === qrBooking.id && p.kind === 'REFUND'), true);
 
     // Create another QR booking and advance time past 10 minutes -> confirm-qr returns 409

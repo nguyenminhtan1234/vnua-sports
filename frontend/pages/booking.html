@@ -23,7 +23,7 @@
                     <label>
                         <span>Họ và tên</span>
                         <input
-                            id="name"
+                            id="name" maxlength="100"
                             autocomplete="name"
                             placeholder="Nhập họ và tên"
                             pattern=".*\S.*"
@@ -47,13 +47,13 @@
                     <label>
                         <span>Email (không bắt buộc)</span>
                         <input
-                            id="email"
+                            id="email" maxlength="255"
                             type="email"
                             autocomplete="email"
                             placeholder="Nhập email của bạn"
                         >
                     </label>
-                    <h3>Dịch vụ tham khảo</h3>
+                    <h3>Dịch vụ đi kèm</h3>
                     <p class="muted">Giá và dịch vụ chỉ dùng để dự tính. Vui lòng xác nhận tại quầy.</p>
                     <div id="extras" class="services"></div>
                     <a class="link" href="rules.html">Xem quy định sử dụng</a>
@@ -63,7 +63,8 @@
                 <h2>Chi phí dự kiến</h2>
                 <!-- Thông tin sân do booking.js điền theo lựa chọn trên lịch -->
                 <div id="summary" class="stack"></div>
-                <button class="button" form="contact">Kiểm tra lịch đặt</button>
+                <p class="muted" id="quoteInfo" role="status"></p>
+                <button class="button" form="contact" disabled>Kiểm tra lịch đặt</button>
                 <a class="link" href="field-detail.html" data-keep>Quay lại chi tiết sân</a>
             </aside>
         </div>

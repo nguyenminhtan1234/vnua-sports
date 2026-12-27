@@ -33,6 +33,27 @@ function createFieldsMockDb() {
     async query(sql, params = []) {
       const norm = sql.replace(/\s+/g, ' ').trim();
 
+      if (norm.includes('LEFT JOIN dbo.booking_slots')) {
+        assert.match(norm, /s\.booking_date = @p1/);
+        const [date, type] = params;
+        if (type) assert.match(norm, /WHERE f\.type = @p2/);
+        const fixtures = [
+          { slot_index: 0, booking_status: 'IN_USE' },
+          { slot_index: 5, booking_status: 'PENDING_CONFIRMATION' },
+          { slot_index: 6, booking_status: 'CONFIRMED' },
+          { slot_index: 7, booking_status: 'TEMP_LOCKED', hold_expires_at: new Date('2026-12-28T08:01:00+07:00') },
+          { slot_index: 8, booking_status: 'TEMP_LOCKED', hold_expires_at: new Date('2026-12-28T08:00:00+07:00') },
+          { slot_index: 9, booking_status: 'EXPIRED' },
+          { slot_index: 10, booking_status: 'CANCELLED' },
+          { slot_index: 11, booking_status: 'PENDING_PAYMENT' },
+        ];
+        const rows = fields.filter(f => !type || f.type === type).flatMap(f => {
+          if (date !== '2026-12-28' || f.id !== 1) return [{ ...f, slot_index: null }];
+          return fixtures.map(slot => ({ ...f, ...slot, contact_phone: 'private', code: 'private' }));
+        });
+        return { rows };
+      }
+
       if (norm.startsWith('SELECT id, name, type, status, created_at, updated_at FROM fields ORDER BY id ASC')) {
         return { rows: [...fields] };
       }
@@ -41,7 +62,12 @@ function createFieldsMockDb() {
         return { rows: fields.filter((f) => f.name === params[0] && f.id !== params[1]).map((f) => ({ id: f.id })) };
       }
 
-      if (norm.startsWith('SELECT id, name, type, status, created_at, updated_at FROM fields WHERE id = @p1')) {
+      if (norm.startsWith('SELECT TOP 1 id FROM bookings') || norm.includes('dbo.maintenance_windows')) {
+        return { rows: [] };
+      }
+
+      if (norm.includes('FROM fields WITH (UPDLOCK, ROWLOCK) WHERE id = @p1') ||
+          norm.startsWith('SELECT id, name, type, status, created_at, updated_at FROM fields WHERE id = @p1')) {
         return { rows: fields.filter((f) => f.id === params[0]) };
       }
 
@@ -116,7 +142,7 @@ describe('Field listing, updates and access control', () => {
 
   before(async () => {
     const { db, txFactory } = createFieldsMockDb();
-    const fieldService = createFieldService(db, txFactory);
+    const fieldService = createFieldService(db, txFactory, () => Date.parse('2026-12-28T08:00:00+07:00'));
     const pricingService = createPricingService({
       getFieldRates: async (fieldId) => {
         const res = await db.query(
@@ -153,6 +179,63 @@ describe('Field listing, updates and access control', () => {
     const body = await res.json();
     assert.equal(body.data.length, 2);
     assert.equal(body.data[0].name, 'Sân 7 người - A1');
+  });
+
+  it('returns a public 32-slot schedule with Vietnam time and no booking details', async () => {
+    const url = `${baseUrl}/fields/schedule?date=2026-12-28`;
+    const res = await fetch(url);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    const { data } = await res.json();
+    assert.deepEqual([data.date, data.openHour, data.closeHour, data.hourStep], ['2026-12-28', 6, 22, 0.5]);
+    assert.equal(data.fields.length, 2);
+    const [a, b] = data.fields;
+    assert.deepEqual(Object.keys(a).sort(), ['id', 'maintenance', 'name', 'players', 'slots']);
+    assert.equal(a.players, 7);
+    assert.equal(a.slots.length, 32);
+    assert.equal(b.slots.length, 32);
+    assert.deepEqual(a.slots[0], { hour: 6, timeRange: '06:00 – 06:30', state: 3, stateLabel: 'Đang sử dụng' });
+    assert.equal(a.slots[31].timeRange, '21:30 – 22:00');
+    assert.deepEqual(a.slots.slice(0, 7).map(s => s.state), [3, 4, 4, 4, 0, 1, 1]);
+    assert.equal(b.slots[6].state, 0);
+    assert.ok(!JSON.stringify(data).includes('private'));
+    for (const token of [customerToken, ownerToken]) {
+      const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+      assert.deepEqual((await response.json()).data, data);
+    }
+  });
+
+  it('releases expired QR holds and cancelled slots, keeping valid holds and reserved time', async () => {
+    const res = await fetch(`${baseUrl}/fields/schedule?date=2026-12-28&players=7`);
+    const { fields } = (await res.json()).data;
+    assert.equal(fields.length, 1);
+    assert.deepEqual(fields[0].slots.slice(7, 12).map(s => s.state), [5, 0, 0, 0, 1]);
+    assert.equal(fields[0].slots[7].stateLabel, 'Tạm giữ');
+  });
+
+  it('filters fields by size and date and updates maintenance without altering reservations', async () => {
+    await patchField(1, { maintenance: true });
+    try {
+      const schedule = async query => (await (await fetch(`${baseUrl}/fields/schedule?${query}`)).json()).data.fields;
+      const [field] = await schedule('date=2026-12-28&players=7');
+      assert.equal(field.maintenance, true);
+      assert.deepEqual(field.slots.slice(4, 9).map(s => s.state), [2, 1, 1, 5, 2]);
+      const [tomorrow] = await schedule('date=2026-12-29&players=7');
+      assert.ok(tomorrow.slots.every(s => s.state === 2));
+      const [small] = await schedule('date=2026-12-29&players=5');
+      assert.ok(small.slots.every(s => s.state === 0));
+      assert.deepEqual(await schedule('date=2026-12-29&players=11'), []);
+    } finally {
+      await patchField(1, { maintenance: false });
+    }
+  });
+
+  it('rejects missing, impossible or repeated dates and unsupported player counts', async () => {
+    for (const query of ['', 'date=2026-02-29', 'date=28-12-2026', 'date=2026-12-28&date=2026-12-29',
+      'date=2026-12-28&players=9', 'date=2026-12-28&players=5&players=7']) {
+      const res = await fetch(`${baseUrl}/fields/schedule?${query}`);
+      assert.equal(res.status, 400, query);
+    }
   });
 
   it('does not expose POST /fields, even to OWNER', async () => {

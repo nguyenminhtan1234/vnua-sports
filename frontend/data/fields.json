@@ -3,6 +3,21 @@
         "id": 1,
         "name": "Sân 7 người - A1",
         "type": "7v7",
-        "status": "AVAILABLE"
+        "status": "AVAILABLE",
+        "rates": [200000, 250000, 300000, 250000, 300000, 400000]
+    },
+    {
+        "id": 2,
+        "name": "Sân 5 người - B1",
+        "type": "5v5",
+        "status": "AVAILABLE",
+        "rates": [150000, 180000, 220000, 180000, 220000, 260000]
+    },
+    {
+        "id": 3,
+        "name": "Sân 11 người - C1",
+        "type": "11v11",
+        "status": "AVAILABLE",
+        "rates": [350000, 400000, 500000, 400000, 500000, 600000]
     }
 ]

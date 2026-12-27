@@ -71,6 +71,7 @@
                     <h2 id="serviceTitle">Dịch vụ tham khảo trong phiên</h2>
                     <button class="outline" id="addService">+ Thêm dịch vụ</button>
                 </div>
+                <p id="serviceStatus" class="note" role="status"></p>
                 <div id="serviceList"></div>
             </div>
         </section>
@@ -89,6 +90,10 @@
                     <label>
                         <span>Đến ngày</span>
                         <input type="date" id="reportTo" aria-label="Đến ngày">
+                    </label>
+                    <label>
+                        <span>Theo tháng</span>
+                        <input type="month" id="reportMonth" aria-label="Theo tháng">
                     </label>
                     <select id="reportField" aria-label="Lọc theo sân">
                         <option value="">Tất cả sân</option>
@@ -110,7 +115,8 @@
                     <div class="toolbar">
                         <h3>Hoạt động từng sân</h3>
                         <select id="measure" aria-label="Chỉ số so sánh">
-                            <option value="paid">Đã thu</option>
+                            <option value="revenue">Doanh thu dự kiến</option>
+                            <option value="collectedRevenue">Doanh thu thực thu</option>
                             <option value="usage">Tỷ lệ lấp đầy</option>
                         </select>
                     </div>
@@ -133,7 +139,7 @@
                 <label>Loại sân<select name="players">
                     <option value="5">5 người</option><option value="7">7 người</option><option value="11">11 người</option>
                 </select></label>
-                <label>Địa chỉ<input name="address" maxlength="180" pattern=".*\S.*" required></label>
+                <label>Địa chỉ<input name="address" readonly title="Địa chỉ chung do máy chủ cung cấp"></label>
                 <p class="note" role="status"></p>
                 <div class="tools">
                     <button class="button">Lưu sân</button>
@@ -148,11 +154,11 @@
                 <h2 id="editTitle"></h2>
                 <label>
                     <span>Tên</span>
-                    <input name="title" maxlength="70" pattern=".*\S.*" required>
+                    <input name="title" maxlength="100" pattern=".*\S.*" required>
                 </label>
                 <label>
                     <span>Đơn giá (đồng)</span>
-                    <input name="price" type="number" min="1" max="100000000" required>
+                    <input name="price" type="number" min="0" max="100000000" required>
                 </label>
                 <div class="tools">
                     <button class="button">Lưu</button>

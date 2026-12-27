@@ -1,6 +1,6 @@
 import { isManager, api, readSession, saveSession, safe } from './common.js';
 import {
-    bookings, fields, services, live, startPage, refreshFields, dateKey, isExpired, openHour, closeHour,
+    fields, services, live, startPage, refreshFields, loadCalendar, vietnamNow, states, slotState, openHour, closeHour,
     money, periods, dayTypes
 } from './data.js';
 import { setupOrders, refreshOrders } from './orders.js';
@@ -23,6 +23,7 @@ function showTab()
         document.querySelector(tab.hash).hidden = tab !== selected;
         tab.classList.toggle('active', tab === selected);
     }
+    if (selected.hash === '#orders') showFieldStatus();
     if (selected.hash === '#reports')
     {
         showReport();
@@ -30,35 +31,12 @@ function showTab()
     window.scrollTo(0, 0);
 }
 
-function activeOrdersToday()
-{
-    const key = dateKey(new Date());
-    const excluded = ['CANCELLED', 'COMPLETED', 'PENDING_PAYMENT'];
-    const byField = new Map();
-    for (const order of bookings)
-    {
-        if (order.date !== key || isExpired(order) || excluded.includes(order.status)) continue;
-        if (!byField.has(order.fieldId)) byField.set(order.fieldId, []);
-        byField.get(order.fieldId).push(order);
-    }
-    return byField;
-}
-
-function currentState(field, active, hour)
-{
-    if (active.some(b => b.status === 'IN_USE')) return 'Đang sử dụng';
-    if (field.maintenance) return 'Bảo trì';
-    const slot = active.find(b => b.hour <= hour && b.hour + b.minutes / 60 > hour);
-    if (slot) return slot.status === 'TEMP_LOCKED' ? 'Tạm giữ' : 'Đã đặt';
-    if (hour < openHour || hour >= closeHour) return 'Ngoài giờ';
-    return live.orders ? 'Trống' : 'Chưa có phiếu trong phiên';
-}
-
 async function toggleMaintenance(field, button)
 {
     const maintenance = !field.maintenance;
     const label = maintenance ? 'Bật bảo trì' : 'Mở lại';
-    if (!confirm(label + ' · ' + field.name + '?' + (live.fields ? '' : '\nChỉ áp dụng cho tab này.'))) return;
+    const warning = maintenance ? '\nLịch đã đặt vẫn được giữ. Cần mở lại sân trước khi nhận khách.' : '';
+    if (!confirm(label + ' · ' + field.name + '?' + warning + (live.fields ? '' : '\nChỉ áp dụng cho tab này.'))) return;
     button.disabled = true;
     try
     {
@@ -73,6 +51,9 @@ async function toggleMaintenance(field, button)
             holds[field.id] = maintenance;
             saveSession('vnuaMaintenance', holds);
         }
+        document.querySelector('#fieldScope').textContent = maintenance
+            ? 'Đang bảo trì ' + field.name + '. Các lịch đặt trước vẫn được giữ.'
+            : 'Đã mở lại ' + field.name + '.';
         field.maintenance = maintenance;
         showFields();
     }
@@ -103,8 +84,7 @@ function editField(field)
         try
         {
             const payload = {
-                name: inputs.title.value.trim(), address: inputs.address.value.trim(),
-                players: Number(inputs.players.value), rates: field.rates
+                name: inputs.title.value.trim(), players: Number(inputs.players.value)
             };
             const result = await api('/fields/' + field.id, payload, 'PATCH');
             await refreshFields();
@@ -170,27 +150,65 @@ function serviceRow(service)
     button.textContent = 'Sửa';
     button.onclick = () => editService(service);
     row.append(button);
+    if (live.services)
+    {
+        const active = service.isActive !== false;
+        const toggle = document.createElement('button');
+        toggle.className = 'outline';
+        toggle.textContent = active ? 'Tạm ngừng' : 'Mở lại';
+        if (!active) row.querySelector('h3').textContent += ' · Tạm ngừng';
+        toggle.onclick = async () => {
+            if (!confirm(toggle.textContent + ' dịch vụ ' + service.name + '?')) return;
+            row.inert = true;
+            const status = document.querySelector('#serviceStatus');
+            try
+            {
+                await saveService(service, { isActive: !active });
+                showServices();
+                status.textContent = service.name + (service.isActive ? ' đã mở lại.' : ' đã tạm ngừng.');
+            }
+            catch (error)
+            {
+                status.textContent = error.status ? error.message : 'Chưa cập nhật được dịch vụ.';
+                row.inert = false;
+            }
+        };
+        row.append(toggle);
+    }
     return row;
 }
 
-function showFieldStatus()
+let statusVersion = 0;
+
+async function showFieldStatus()
 {
-    const active = activeOrdersToday();
-    const now = new Date();
-    const hour = now.getHours() + now.getMinutes() / 60;
-    let summary = '';
-    for (const field of fields)
+    if (document.querySelector('#orders').hidden) return;
+    const version = ++statusVersion;
+    const container = document.querySelector('#fieldStatus');
+    try
     {
-        const status = currentState(field, active.get(field.id) || [], hour);
-        summary += `<div><strong>${safe(field.name)}</strong>
-            <span class="badge ${field.maintenance ? 'maintenance' : ''}">${status}</span></div>`;
+        const now = vietnamNow();
+        const hour = now.getHours() + (now.getMinutes() >= 30 ? 0.5 : 0);
+        const { slots, overdue } = await loadCalendar(now);
+        if (version !== statusVersion) return;
+        container.innerHTML = fields.map(field => {
+            const state = slots.get(field.id)?.get(hour) ?? slotState.unknown;
+            // Ô hiện tại đã qua giờ bắt đầu vẫn có thể trống tại quầy.
+            const status = overdue.has(field.id) ? 'Quá giờ · Chưa trả sân'
+                : hour < openHour || hour >= closeHour ? 'Ngoài giờ'
+                : states[state === slotState.past ? slotState.free : state];
+            return `<div><strong>${safe(field.name)}</strong>
+                <span class="badge ${overdue.has(field.id) ? 'cancelled' : state === slotState.maintenance ? 'maintenance' : ''}">${status}</span></div>`;
+        }).join('');
     }
-    document.querySelector('#fieldStatus').innerHTML = summary;
+    catch
+    {
+        if (version === statusVersion) container.textContent = 'Chưa tải được trạng thái sân. Hệ thống sẽ tự thử lại.';
+    }
 }
 
 function showFields()
 {
-    showFieldStatus();
     fieldList.replaceChildren(...fields.map(fieldRow));
     if (!fields.length) fieldList.textContent = 'Chưa có sân nào.';
 }
@@ -324,7 +342,32 @@ async function saveRates(event)
 
 startPage(function setupAdmin()
 {
-    setupOrders(showFieldStatus);
+    setupOrders(() => {
+        showFieldStatus();
+        if (location.hash === '#reports') showReport();
+    });
+    // Đồng bộ bảo trì và dịch vụ khi quay lại từ tab quản lý khác.
+    document.addEventListener('visibilitychange', async () => {
+        if (document.hidden || editor.open || document.querySelector('dialog[open]')) return;
+        try
+        {
+            const [rows, catalog] = await Promise.all([api('/fields'), api('/services?includeInactive=true')]);
+            if (document.querySelector('dialog[open]')) return;
+            for (const field of fields)
+            {
+                const row = rows.find(item => item.id === field.id);
+                if (row) Object.assign(field, row);
+            }
+            services.splice(0, services.length, ...catalog);
+            showFields();
+            showServices();
+            if (location.hash === '#reports') showReport();
+        }
+        catch
+        {
+            document.querySelector('#fieldScope').textContent = 'Chưa làm mới được dữ liệu sân và dịch vụ.';
+        }
+    });
     document.querySelector('#addService').onclick = () => editService();
     document.querySelector('#dismiss').onclick = () => editor.close();
     rateForm.hidden = !fields.length;

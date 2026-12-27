@@ -1,8 +1,8 @@
-import { safe } from './common.js';
+import { api, safe } from './common.js';
 import {
     fields, states, live, slotState, playDate, hourStep, openHour, closeHour, duration,
     validDuration, dateKey, readDate, today, dayLabel, timeRange, showTime, money, params,
-    periods, dayTypes, calendar, getState, canBook, makeQuery, startPage, showConflict,
+    periods, dayTypes, getState, canBook, makeQuery, startPage, showConflict,
     loadCalendar, setCalendar
 } from './data.js';
 import { previewBill } from './billing.js';
@@ -28,7 +28,7 @@ function fieldName(field)
 // Mỗi ô là 30 phút. Chỉ ô trống mới có nút để chọn.
 function makeSlot(field, hour, state)
 {
-    const stateName = !calendar.slots && state === slotState.free ? 'Có thể chọn' : states[state];
+    const stateName = states[state];
     const label = safe(field.name) + ', ' + timeRange(hour, 30) + ', ' + stateName;
     if (state !== slotState.free)
     {
@@ -99,7 +99,8 @@ function showSelection()
     document.querySelector('#time').textContent = selected
         ? dayLabel(selectedDate) + ' · ' + timeRange(start, minutes) + ' · ' + minutes + ' phút'
         : 'Chọn giờ trên bảng lịch';
-    previewBill({ field: selected, date: selectedDate, hour: start, minutes }, bill => {
+    previewBill({ field: selected, date: selectedDate, hour: start, minutes }, (bill, error) => {
+        if (error) notice.textContent = 'Giá tạm tính. ' + error;
         document.querySelector('#total').textContent = money(bill.total);
     });
     notice.textContent = minutes === 30 ? 'Chọn thêm ít nhất một ô liền kề để đủ 60 phút.' : '';
@@ -193,11 +194,19 @@ function setupTables()
     {
         prices.querySelector('tr').insertAdjacentHTML('beforeend', '<th>' + period + '</th>');
     }
+    showPrices();
+    document.querySelector('#openPrices').onclick = () => prices.showModal();
+}
+
+function showPrices()
+{
+    const body = document.querySelector('#prices tbody');
+    body.replaceChildren();
     for (const field of fields)
     {
         for (let day = 0; day < dayTypes.length; day++)
         {
-            const row = prices.querySelector('tbody').insertRow();
+            const row = body.insertRow();
             row.innerHTML = fieldName(field);
             row.insertCell().textContent = dayTypes[day];
             for (let i = 0; i < periods.length; i++)
@@ -206,11 +215,6 @@ function setupTables()
             }
         }
     }
-
-    document.querySelector('#openPrices').onclick = function ()
-    {
-        prices.showModal();
-    };
 }
 
 function moveDay(offset)
@@ -245,8 +249,11 @@ function setupSchedule()
     }
     refreshCalendar();
     setInterval(() => {
-        if (!document.hidden && calendar.slots && !grid.inert) refreshCalendar(true);
+        if (!document.hidden && !grid.inert) refreshCalendar(true);
     }, 30000);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) refreshCalendar(true);
+    });
 }
 
 function restoreSelection(previous)
@@ -281,13 +288,24 @@ async function refreshCalendar(keep = false)
     document.querySelector('#prevDay').disabled = date <= today;
     try
     {
-        const result = await loadCalendar(date);
+        const [result, latest] = await Promise.all([
+            loadCalendar(date),
+            live.fields && keep ? api('/fields') : null
+        ]);
         if (turn !== version) return;
+        if (latest)
+        {
+            for (const field of fields)
+            {
+                const row = latest.find(item => item.id === field.id);
+                if (row) Object.assign(field, row);
+            }
+            showPrices();
+        }
         setCalendar(result);
-        source.textContent = calendar.slots
-            ? 'Đã cập nhật lúc ' + new Date().toLocaleTimeString('vi-VN') + ' · Tự làm mới sau 30 giây.'
-            : 'Chỉ có lịch trong phiên này. Máy chủ kiểm tra trùng giờ khi bạn gửi đơn.';
-        document.querySelector('.legend .state0').textContent = calendar.slots ? 'Trống' : 'Có thể chọn';
+        source.textContent = 'Đã cập nhật lúc ' + new Date().toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) + ' · Tự làm mới sau 30 giây.';
+        const late = fields.filter(field => result.overdue.has(field.id)).map(field => field.name);
+        if (late.length) source.textContent += ' Chưa trả sân đúng giờ tại ' + late.join(', ') + '.';
         grid.inert = false;
         showTable(date);
         if (keep) grid.parentElement.scrollLeft = scroll;

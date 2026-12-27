@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import bcrypt from 'bcryptjs';
 import { getPool, query } from '../src/config/db.js';
+import { seedCatalog } from './seedCatalog.js';
 
 const SEED_USERS = [
   {
@@ -35,19 +36,8 @@ async function seed() {
       );
     }
 
-    await query(
-      `IF NOT EXISTS (SELECT 1 FROM fields WHERE id = 1)
-       BEGIN
-         SET IDENTITY_INSERT fields ON;
-         INSERT INTO fields (id, name, type, status, created_at, updated_at)
-         VALUES (1, N'Sân 7 người - A1', '7v7', 'AVAILABLE', GETDATE(), GETDATE());
-         SET IDENTITY_INSERT fields OFF;
-       END`,
-      [],
-      pool
-    );
-
-    console.log('Seeded default users and field into SQL Server successfully');
+    await seedCatalog({ query: (text, params) => query(text, params, pool) });
+    console.log('Seeded default users, fields and services into SQL Server successfully');
   } finally {
     await pool.close();
   }

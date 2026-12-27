@@ -153,7 +153,9 @@ describe('Booking Concurrency & Hold Lock (SQL Server)', () => {
 
   before(async () => {
     const txFactory = createConcurrentSqlServerTxFactory();
-    const bookingService = createBookingService(txFactory, { pricingService: createPricingService() });
+    const bookingService = createBookingService(txFactory, {
+      pricingService: createPricingService(), now: () => new Date('2026-12-19T15:00:00Z'),
+    });
     const app = createApp({ bookingService });
 
     token = jwt.sign({ sub: 3, email: 'sv@vnua.edu.vn', role: 'CUSTOMER' }, process.env.JWT_SECRET, {
@@ -184,7 +186,7 @@ describe('Booking Concurrency & Hold Lock (SQL Server)', () => {
         body: JSON.stringify({
           fieldId: 1,
           bookingDate: '2026-12-20',
-          timeSlotIds: [1],
+          timeSlotIds: [1, 2],
           contactName: 'Nguyễn Minh Anh',
           contactPhone: '0900000000',
           paymentMethod: 'QR_TRANSFER',

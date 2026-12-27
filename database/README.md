@@ -40,4 +40,6 @@ Lệnh `--setup` tạo database nếu thiếu. Khi chưa có bảng trong dbo, l
 
 Lệnh mở Studio dùng [vnua-view.prisma](vnua-view.prisma) và chỉ lắng nghe trên máy hiện tại. Studio cho phép chỉnh sửa dữ liệu thật. Lệnh thiết lập không chạy seed, nên máy mới có thể có đủ bảng nhưng chưa có dòng dữ liệu nào.
 
+Trên máy demo, sau khi thiết lập đủ 10 bảng, có thể chạy `npm.cmd --prefix backend run prisma:seed` từ thư mục gốc để bổ sung tài khoản mẫu, sân A1 (7 người), B1 (5 người), C1 (11 người) và ba dịch vụ nước uống, áo tập, thuê bóng. Lệnh giữ nguyên sân đã có cùng mã hoặc tên, giá và trạng thái dịch vụ đã lưu. Chỉ dùng tài khoản mẫu khi phát triển cục bộ.
+
 Giữ riêng `backend/.env`, bản sao lưu và dữ liệu tài khoản. Tránh chạy `prisma db push` hoặc reset bằng schema BE hiện chỉ có 4 bảng vì có thể làm mất phần mở rộng. Khi thay đổi cấu trúc, cập nhật file xem của Studio tương ứng.

@@ -1,7 +1,7 @@
 import { pages, safe } from './common.js';
 import {
     fields, live, openHour, closeHour, hourStep, durations, duration, today, dateKey, readDate,
-    dayLabel, showTime, setupDuration, makeQuery, money, startPage
+    dayLabel, showTime, vietnamNow, setupDuration, makeQuery, money, startPage
 } from './data.js';
 import { rateIndex } from './billing.js';
 
@@ -67,6 +67,24 @@ function showFields()
     {
         dateInput.value = dateInput.min;
     }
+
+    // Không gợi ý khoảng chơi kéo dài quá giờ đóng cửa.
+    const latest = closeHour - duration / 60;
+    const now = vietnamNow();
+    const first = Math.max(openHour, Math.ceil((now.getHours() * 60 + now.getMinutes()) / 30) / 2);
+    const isToday = dateInput.value === dateKey(now);
+    if (isToday && first > latest)
+    {
+        now.setDate(now.getDate() + 1);
+        dateInput.value = dateKey(now);
+    }
+    const earliest = isToday && first <= latest ? first : openHour;
+    for (const option of timeInput.options)
+    {
+        const hour = Number(option.value);
+        option.disabled = hour < earliest || hour > latest;
+    }
+    timeInput.value = Math.min(latest, Math.max(earliest, Number(timeInput.value)));
 
     const date = readDate(dateInput.value);
     const hour = Number(timeInput.value);

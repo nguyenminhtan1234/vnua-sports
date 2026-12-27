@@ -333,6 +333,7 @@ dialog::backdrop
     display: block;
     margin-top: 8px;
     font-size: clamp(18px, 2vw, 26px);
+    overflow-wrap: anywhere;
     font-variant-numeric: tabular-nums;
     color: var(--ink);
 }
@@ -403,7 +404,7 @@ dialog::backdrop
     font-size: 14px;
     margin: 14px 0;
 }
-#commands form, #fieldForm input, #fieldForm select
+#commands form, #commands input, #fieldForm input, #fieldForm select
 {
     width: 100%;
 }
@@ -434,6 +435,11 @@ dialog::backdrop
 #reports.waiting > :not(.report-head, .scope)
 {
     display: none;
+}
+
+#reportSource
+{
+    white-space: pre-line;
 }
 
 #metrics div:first-child strong
@@ -499,6 +505,19 @@ dialog::backdrop
     background: var(--green);
     height: 100%;
     border-radius: inherit;
+}
+
+.track.negative i
+{
+    background: #99392d;
+}
+
+@media (min-width: 901px) and (max-width: 1250px)
+{
+    #metrics
+    {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
 }
 
 #breakdown

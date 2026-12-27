@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { getVietnamDateString, getBookingTimeBoundsUtc, isPendingExpired } from '../utils/bookingTime.js';
 import { getPool, query as execQuery, sql } from '../config/db.js';
 import { AppError } from '../utils/apiResponse.js';
 import {
@@ -14,7 +15,6 @@ import {
 } from './pricing.service.js';
 
 const HOLD_MINUTES = 10;
-const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PHONE_REGEX = /^[0-9+\-\s()]{8,25}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -47,19 +47,6 @@ function normalizeCode(code) {
     throw new AppError(400, 'Mã đơn đặt sân không hợp lệ');
   }
   return value;
-}
-
-function getVietnamDateString(date) {
-  return new Date(date.getTime() + VN_OFFSET_MS).toISOString().slice(0, 10);
-}
-
-function getBookingTimeBoundsUtc(bookingDate, startHour, minutes) {
-  const startUtcMs =
-    Date.parse(`${bookingDate}T00:00:00Z`) +
-    Math.round(Number(startHour) * 3600 * 1000) -
-    VN_OFFSET_MS;
-  const endUtcMs = startUtcMs + Math.round(Number(minutes) * 60 * 1000);
-  return { startUtcMs, endUtcMs };
 }
 
 function isUniqueConstraintError(err) {
@@ -134,17 +121,7 @@ function normalizeBookingInput(body = {}) {
 
   const contact = validateContact(body);
 
-  // Cho phép timeSlotIds ngắn (1 ô 30 phút) để tương thích test concurrency cũ;
-  // với hour/minutes luôn bắt buộc tối thiểu 60 phút.
-  const allowShortSlot = Array.isArray(body.timeSlotIds) && body.timeSlotIds.length > 0;
-  const windowInfo = normalizeSlotWindow(
-    {
-      hour: body.hour,
-      minutes: body.minutes,
-      timeSlotIds: body.timeSlotIds,
-    },
-    { allowShortSlot }
-  );
+  const windowInfo = normalizeSlotWindow(body);
 
   // Chủ đích BỎ QUA mọi total/deposit/bill/price/paid/status client gửi lên.
   return {
@@ -155,7 +132,6 @@ function normalizeBookingInput(body = {}) {
     startHour: windowInfo.startHour,
     minutes: windowInfo.minutes,
     extras: Array.isArray(body.extras) ? body.extras : [],
-    allowShortSlot,
     ...contact,
   };
 }
@@ -280,7 +256,8 @@ function formatBookingResponse(row, fieldLines, extraRows, fallbackBill = null) 
     paid = Number(row.paid ?? 0);
   }
 
-  const remaining = Math.max(0, total - paid);
+  const closed = row.status === 'CANCELLED' || row.status === 'EXPIRED';
+  const remaining = closed ? 0 : Math.max(0, total - paid);
   const paymentStatus = computePaymentStatus(total, deposit, paid);
 
   return {
@@ -335,6 +312,10 @@ function assertOwnerOrBookingCustomer(bookingRow, requester) {
   if (!isOwner && !isCustomerBooking) {
     throw new AppError(403, 'Bạn không có quyền thao tác trên đơn đặt sân này');
   }
+}
+
+function isExpired(row, nowDate) {
+  return isPendingExpired(row, nowDate.getTime()) || isTempHoldExpired(row, nowDate);
 }
 
 function isTempHoldExpired(row, nowDate) {
@@ -426,7 +407,46 @@ export function createBookingService(
     }
   }
 
-  async function hydrateBookingRow(executor, row) {
+  async function loadBookingDetails(executor, ids) {
+    const details = new Map(ids.map(id => [id, { lines: [], extras: [], payments: [] }]));
+    // Chia lô để tránh giới hạn số tham số SQL Server khi quản lý xem nhiều phiếu.
+    for (let i = 0; i < ids.length; i += 1000) {
+      const batch = ids.slice(i, i + 1000);
+      const params = batch.map((_, index) => '@p' + (index + 1)).join(', ');
+      const lines = await executor.query(
+        `SELECT id, booking_id, start_slot, slot_count, rate_index, unit_price, amount
+         FROM dbo.booking_lines
+         WHERE booking_id IN (${params}) ORDER BY booking_id, start_slot`,
+        batch
+      );
+      const extras = await executor.query(
+        `SELECT id, booking_id, service_id, name_snapshot, unit_price, quantity, phase
+         FROM dbo.booking_extras
+         WHERE booking_id IN (${params}) ORDER BY booking_id, id`,
+        batch
+      );
+      const payments = await executor.query(
+        `SELECT booking_id, kind, amount, method, occurred_at FROM dbo.payments
+         WHERE status = 'SUCCESS' AND booking_id IN (${params}) ORDER BY booking_id, occurred_at, id`,
+        batch
+      );
+
+      for (const line of lines.rows) details.get(line.booking_id).lines.push(line);
+      for (const extra of extras.rows) details.get(extra.booking_id).extras.push(extra);
+      for (const p of payments.rows) {
+        details.get(p.booking_id).payments.push({
+          kind: p.kind,
+          amount: Number(p.amount),
+          method: p.method,
+          occurredAt: toIsoOrNull(p.occurred_at),
+        });
+      }
+    }
+    return details;
+  }
+
+  async function hydrateBookingRow(executor, row, details = null) {
+    const { lines, extras, payments } = details ?? (await loadBookingDetails(executor, [row.id])).get(row.id);
     const isLegacy =
       row.original_total === null ||
       row.original_total === undefined ||
@@ -435,58 +455,58 @@ export function createBookingService(
 
     if (isLegacy) {
       const fallbackBill = await computeLegacyBill(row, executor);
-      return formatBookingResponse(row, [], [], fallbackBill);
+      return { ...formatBookingResponse(row, [], [], fallbackBill), payments };
     }
 
-    const linesRes = await executor.query(
-      `SELECT id, booking_id, start_slot, slot_count, rate_index, unit_price, amount
-       FROM dbo.booking_lines
-       WHERE booking_id = @p1
-       ORDER BY start_slot ASC`,
-      [row.id]
-    );
-    const extrasRes = await executor.query(
-      `SELECT id, booking_id, service_id, name_snapshot, unit_price, quantity, phase
-       FROM dbo.booking_extras
-       WHERE booking_id = @p1
-       ORDER BY id ASC`,
-      [row.id]
-    );
-
-    return formatBookingResponse(row, linesRes.rows || [], extrasRes.rows || []);
+    return { ...formatBookingResponse(row, lines, extras), payments };
   }
 
   async function hydrateBookingList(rows) {
-    if (rows.length === 0) return [];
+    const executor = { query: runRead };
+    const details = await loadBookingDetails(executor, rows.map(row => row.id));
     const results = [];
     for (const row of rows) {
-      results.push(await hydrateBookingRow({ query: runRead }, row));
+      results.push(await hydrateBookingRow(executor, row, details.get(row.id)));
     }
     return results;
   }
 
-  async function expireBookingRecord(bookingId, fieldId) {
+  async function refreshExpiredBooking(row) {
+    const { id: bookingId, field_id: fieldId } = row;
     return runTx(async (tx) => {
       await tx.query('SELECT id, status FROM fields WITH (UPDLOCK, ROWLOCK) WHERE id = @p1', [
         fieldId,
       ]);
       const lockedRes = await tx.query(
-        'SELECT id, status, hold_expires_at FROM bookings WITH (UPDLOCK, ROWLOCK) WHERE id = @p1',
+        `SELECT ${BOOKING_SELECT_COLUMNS}
+         FROM bookings b WITH (UPDLOCK, ROWLOCK)
+         JOIN fields f ON f.id = b.field_id
+         WHERE b.id = @p1`,
         [bookingId]
       );
-      if (lockedRes.rows.length === 0) return false;
       const locked = lockedRes.rows[0];
-      if (!isTempHoldExpired(locked, now())) return false;
+      if (!locked) throw new AppError(404, 'Không tìm thấy đơn đặt sân');
+      // Worker hoặc giao dịch nhận cọc có thể đã thay đổi đơn trong lúc chờ khóa.
+      if (!isExpired(locked, now())) return locked;
 
-      await tx.query(
+      const updated = await tx.query(
         `UPDATE bookings
          SET status = 'EXPIRED', updated_at = SYSUTCDATETIME()
-         WHERE id = @p1 AND status = 'TEMP_LOCKED'`,
-        [bookingId]
+         OUTPUT INSERTED.updated_at
+         WHERE id = @p1 AND status = @p2`,
+        [bookingId, locked.status]
       );
       await tx.query('DELETE FROM booking_slots WHERE booking_id = @p1', [bookingId]);
-      return true;
+      return { ...locked, status: 'EXPIRED', updated_at: updated.rows[0].updated_at };
     });
+  }
+
+  async function refreshExpiredBookings(rows) {
+    const currentNow = now();
+    for (const [i, row] of rows.entries()) {
+      if (isExpired(row, currentNow)) rows[i] = await refreshExpiredBooking(row);
+    }
+    return rows;
   }
 
   async function lockBookingByCode(tx, normalizedCode) {
@@ -521,6 +541,7 @@ export function createBookingService(
     return {
       ...bookingRes.rows[0],
       field_name: fieldName,
+      field_status: fieldRes.rows[0]?.status,
     };
   }
 
@@ -587,23 +608,8 @@ export function createBookingService(
       throw new AppError(404, 'Không tìm thấy đơn đặt sân');
     }
 
-    let row = res.rows[0];
-    assertOwnerOrBookingCustomer(row, requester);
-
-    if (isTempHoldExpired(row, now())) {
-      const expired = await expireBookingRecord(row.id, row.field_id);
-      if (expired) {
-        const refreshed = await runRead(
-          `SELECT ${BOOKING_SELECT_COLUMNS}
-           FROM bookings b
-           JOIN fields f ON f.id = b.field_id
-           WHERE b.id = @p1`,
-          [row.id]
-        );
-        if (refreshed.rows[0]) row = refreshed.rows[0];
-      }
-    }
-
+    assertOwnerOrBookingCustomer(res.rows[0], requester);
+    const [row] = await refreshExpiredBookings(res.rows);
     return hydrateBookingRow({ query: runRead }, row);
   }
 
@@ -613,13 +619,18 @@ export function createBookingService(
     const conditions = [];
     const params = [];
 
-    if (filters.status !== undefined && filters.status !== null && String(filters.status).trim() !== '') {
-      const status = String(filters.status).trim().toUpperCase();
+    const status = String(filters.status ?? '').trim().toUpperCase();
+    if (status) {
       if (!VALID_BOOKING_STATUSES.has(status)) {
         throw new AppError(400, 'status lọc không hợp lệ');
       }
-      params.push(status);
-      conditions.push(`b.status = @p${params.length}`);
+      if (status === 'EXPIRED') {
+        // Xét cả đơn vừa hết hạn mà Worker chưa quét, sau đó lọc lại theo trạng thái mới.
+        conditions.push("b.status IN ('EXPIRED', 'TEMP_LOCKED', 'PENDING_CONFIRMATION')");
+      } else {
+        params.push(status);
+        conditions.push(`b.status = @p${params.length}`);
+      }
     }
 
     if (filters.date !== undefined && filters.date !== null && String(filters.date).trim() !== '') {
@@ -647,21 +658,8 @@ export function createBookingService(
       params
     );
 
-    const currentNow = now();
-    const rows = res.rows || [];
-    for (const row of rows) {
-      if (isTempHoldExpired(row, currentNow)) {
-        const expired = await expireBookingRecord(row.id, row.field_id);
-        if (expired) {
-          row.status = 'EXPIRED';
-        }
-      }
-    }
-
-    const filteredRows =
-      filters.status && String(filters.status).trim().toUpperCase() === 'TEMP_LOCKED'
-        ? rows.filter((r) => r.status === 'TEMP_LOCKED')
-        : rows;
+    const rows = await refreshExpiredBookings(res.rows || []);
+    const filteredRows = status ? rows.filter(row => row.status === status) : rows;
 
     return hydrateBookingList(filteredRows);
   }
@@ -676,18 +674,63 @@ export function createBookingService(
       [userId]
     );
 
-    const currentNow = now();
-    const rows = res.rows || [];
-    for (const row of rows) {
-      if (isTempHoldExpired(row, currentNow)) {
-        const expired = await expireBookingRecord(row.id, row.field_id);
-        if (expired) {
-          row.status = 'EXPIRED';
-        }
+    const rows = await refreshExpiredBookings(res.rows || []);
+    return hydrateBookingList(rows);
+  }
+
+  // Cả đặt mới và nhận sớm đều phải giữ khóa dòng sân trước khi kiểm tra các ô giờ.
+  async function checkSlots(tx, input, currentNow) {
+    // Xây dựng danh sách tham số IN (@p3, @p4, ...) cho T-SQL
+    const slotPlaceholders = input.slotIndices.map((_, i) => `@p${i + 3}`).join(', ');
+    const existingSlotsRes = await tx.query(
+      `SELECT bs.id, bs.slot_index, bs.status, b.id AS booking_id, b.hold_expires_at
+       FROM booking_slots bs WITH (UPDLOCK, ROWLOCK)
+       JOIN bookings b WITH (UPDLOCK, ROWLOCK) ON b.id = bs.booking_id
+       WHERE bs.field_id = @p1
+         AND bs.booking_date = @p2
+         AND bs.slot_index IN (${slotPlaceholders})`,
+      [input.fieldId, input.bookingDate, ...input.slotIndices]
+    );
+
+    const expiredBookingIds = [];
+
+    for (const row of existingSlotsRes.rows) {
+      const isExpiredTempLock =
+        row.status === 'TEMP_LOCKED' &&
+        row.hold_expires_at &&
+        new Date(row.hold_expires_at).getTime() <= currentNow.getTime();
+
+      if (isExpiredTempLock) {
+        expiredBookingIds.push(row.booking_id);
+      } else {
+        throw new AppError(409, 'Khung giờ đã có người đặt hoặc đang được giữ tạm thời');
       }
     }
 
-    return hydrateBookingList(rows);
+    if (expiredBookingIds.length > 0) {
+      const uniqueExpiredIds = [...new Set(expiredBookingIds)];
+      const expPlaceholders = uniqueExpiredIds.map((_, i) => `@p${i + 1}`).join(', ');
+      await tx.query(
+        `UPDATE bookings SET status = 'EXPIRED', updated_at = SYSUTCDATETIME()
+         WHERE id IN (${expPlaceholders}) AND status = 'TEMP_LOCKED'`,
+        uniqueExpiredIds
+      );
+      await tx.query(
+        `DELETE FROM booking_slots WHERE booking_id IN (${expPlaceholders})`,
+        uniqueExpiredIds
+      );
+    }
+  }
+
+  async function reserveSlots(tx, bookingId, input, slotStatus) {
+    for (const slotIndex of input.slotIndices) {
+      const activeSlotKey = `${input.fieldId}:${input.bookingDate}:${slotIndex}`;
+      await tx.query(
+        `INSERT INTO booking_slots (booking_id, field_id, booking_date, slot_index, status, active_slot_key)
+         VALUES (@p1, @p2, @p3, @p4, @p5, @p6)`,
+        [bookingId, input.fieldId, input.bookingDate, slotIndex, slotStatus, activeSlotKey]
+      );
+    }
   }
 
   async function createBooking(userId, rawBody) {
@@ -717,7 +760,6 @@ export function createBookingService(
           date: input.bookingDate,
           hour: input.startHour,
           minutes: input.minutes,
-          allowShortSlot: input.allowShortSlot,
         });
         const preorderServiceLines = resolveExtras(input.extras, servicesCatalog);
 
@@ -728,47 +770,19 @@ export function createBookingService(
         const total = originalTotal;
         const paid = 0;
 
-        // Xây dựng danh sách tham số IN (@p3, @p4, ...) cho T-SQL
-        const slotPlaceholders = input.slotIndices.map((_, i) => `@p${i + 3}`).join(', ');
-        const existingSlotsRes = await tx.query(
-          `SELECT bs.id, bs.slot_index, bs.status, b.id AS booking_id, b.hold_expires_at
-           FROM booking_slots bs WITH (UPDLOCK, ROWLOCK)
-           JOIN bookings b WITH (UPDLOCK, ROWLOCK) ON b.id = bs.booking_id
-           WHERE bs.field_id = @p1
-             AND bs.booking_date = @p2
-             AND bs.slot_index IN (${slotPlaceholders})`,
-          [input.fieldId, input.bookingDate, ...input.slotIndices]
-        );
-
         const currentNow = now();
-        const expiredBookingIds = [];
-
-        for (const row of existingSlotsRes.rows) {
-          const isExpiredTempLock =
-            row.status === 'TEMP_LOCKED' &&
-            row.hold_expires_at &&
-            new Date(row.hold_expires_at).getTime() <= currentNow.getTime();
-
-          if (isExpiredTempLock) {
-            expiredBookingIds.push(row.booking_id);
-          } else {
-            throw new AppError(409, 'Khung giờ đã có người đặt hoặc đang được giữ tạm thời');
-          }
+        const { startUtcMs } = getBookingTimeBoundsUtc(input.bookingDate, input.startHour, input.minutes);
+        // Cùng độ chính xác đến phút như lịch sân, sau khi lấy khóa sân.
+        if (startUtcMs < Math.floor(currentNow.getTime() / 60000) * 60000) {
+          throw new AppError(400, 'Không thể đặt sân vào ngày hoặc giờ đã qua');
         }
-
-        if (expiredBookingIds.length > 0) {
-          const uniqueExpiredIds = [...new Set(expiredBookingIds)];
-          const expPlaceholders = uniqueExpiredIds.map((_, i) => `@p${i + 1}`).join(', ');
-          await tx.query(
-            `UPDATE bookings SET status = 'EXPIRED', updated_at = SYSUTCDATETIME()
-             WHERE id IN (${expPlaceholders}) AND status = 'TEMP_LOCKED'`,
-            uniqueExpiredIds
-          );
-          await tx.query(
-            `DELETE FROM booking_slots WHERE booking_id IN (${expPlaceholders})`,
-            uniqueExpiredIds
-          );
+        // Quá giờ chưa trả sân: không nhận đơn vào ô hiện tại, vẫn cho đặt các ô tiếp theo.
+        if (startUtcMs <= currentNow.getTime()) {
+          const occupied = await tx.query(
+            "SELECT TOP 1 id FROM bookings WHERE field_id = @p1 AND status = 'IN_USE'", [input.fieldId]);
+          if (occupied.rows.length) throw new AppError(409, 'Khung giờ hiện tại vẫn có khách đang sử dụng sân');
         }
+        await checkSlots(tx, input, currentNow);
 
         const isQr = input.paymentMethod === 'QR_TRANSFER';
         const bookingStatus = isQr ? 'TEMP_LOCKED' : 'PENDING_CONFIRMATION';
@@ -844,14 +858,7 @@ export function createBookingService(
           });
         }
 
-        for (const slotIndex of input.slotIndices) {
-          const activeSlotKey = `${input.fieldId}:${input.bookingDate}:${slotIndex}`;
-          await tx.query(
-            `INSERT INTO booking_slots (booking_id, field_id, booking_date, slot_index, status, active_slot_key)
-             VALUES (@p1, @p2, @p3, @p4, @p5, @p6)`,
-            [booking.id, input.fieldId, input.bookingDate, slotIndex, slotStatus, activeSlotKey]
-          );
-        }
+        await reserveSlots(tx, booking.id, input, slotStatus);
 
         return formatBookingResponse(
           { ...booking, field_name: field.name ?? null },
@@ -1071,6 +1078,9 @@ export function createBookingService(
 
     return runTx(async (tx) => {
       const booking = await lockBookingByCode(tx, normalizedCode);
+      if (booking.field_status === 'MAINTENANCE') {
+        throw new AppError(409, 'Sân đang bảo trì, hãy mở lại sân trước khi nhận');
+      }
       if (booking.status !== 'CONFIRMED') {
         throw new AppError(409, 'Chỉ có thể check-in đơn ở trạng thái đã xác nhận');
       }
@@ -1102,6 +1112,20 @@ export function createBookingService(
       );
       if (occupiedRes.rows.length > 0) {
         throw new AppError(409, 'Sân đang có đơn khác ở trạng thái đang sử dụng');
+      }
+
+      // Chỉ giữ thêm các ô trống từ lúc nhận đến giờ đặt. Không thay đổi giá và thời lượng thuê.
+      const opening = getBookingTimeBoundsUtc(booking.booking_date, OPEN_HOUR, 0).startUtcMs;
+      const first = Math.max(0, Math.floor((currentNow.getTime() - opening) / 1800000));
+      const bookedStart = Math.round((Number(booking.start_hour) - OPEN_HOUR) * 2);
+      if (first < bookedStart) {
+        const early = {
+          fieldId: booking.field_id,
+          bookingDate: booking.booking_date,
+          slotIndices: Array.from({ length: bookedStart - first }, (_, i) => first + i),
+        };
+        await checkSlots(tx, early, currentNow);
+        await reserveSlots(tx, booking.id, early, 'IN_USE');
       }
 
       const updatedRes = await tx.query(
@@ -1217,6 +1241,10 @@ export function createBookingService(
          WHERE id = @p1`,
         [booking.id, nextStatus, checkedOutAt]
       );
+      // Nhả phần nhận sớm, giữ nguyên các ô khách đã thuê đến hết giờ.
+      await tx.query('DELETE FROM booking_slots WHERE booking_id = @p1 AND slot_index < @p2',
+        [booking.id, Math.round((Number(booking.start_hour) - OPEN_HOUR) * 2)]);
+      await tx.query("UPDATE booking_slots SET status = 'BOOKED' WHERE booking_id = @p1", [booking.id]);
 
       return hydrateBookingRow(tx, { ...updatedRes.rows[0], field_name: booking.field_name });
     });

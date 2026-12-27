@@ -80,6 +80,24 @@
     color: var(--green);
 }
 
+#qrDemo img
+{
+    align-self: center;
+    max-width: 100%;
+    height: auto;
+}
+
+#receipt .link
+{
+    text-align: left;
+}
+
+#receiptMessage:empty,
+#quoteInfo:empty
+{
+    display: none;
+}
+
 @media (max-width: 470px)
 {
     .choice

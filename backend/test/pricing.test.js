@@ -3,11 +3,10 @@ import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
 import { createApp } from '../src/app.js';
 import { createBookingService } from '../src/services/booking.service.js';
-import { createScheduleService } from '../src/services/schedule.service.js';
 import {
   calculateBill,
   createPricingService,
-  DEFAULT_FIELD_RATES,
+  defaultRatesForType,
   getRateIndex,
   validateFieldRates,
 } from '../src/services/pricing.service.js';
@@ -134,6 +133,7 @@ function createMockTxFactory() {
         if (norm.startsWith('SELECT id, booking_id, service_id, name_snapshot, unit_price, quantity, phase FROM dbo.booking_extras')) {
           return { rows: bookingExtras.filter((e) => e.booking_id === params[0]) };
         }
+        if (norm.includes('FROM dbo.payments')) return { rows: [] };
         throw new Error(`Unsupported SQL in mock: ${norm}`);
       },
     };
@@ -141,7 +141,7 @@ function createMockTxFactory() {
 }
 
 describe('Pricing Service (Single Source of Truth)', () => {
-  const vnua1Rates = [...DEFAULT_FIELD_RATES[1]]; // [200000, 250000, 300000, 250000, 300000, 400000]
+  const vnua1Rates = defaultRatesForType('7v7'); // [200000, 250000, 300000, 250000, 300000, 400000]
 
   it('calculates weekday normal and golden hour rate indices safely', () => {
     // 2026-12-22 is Tuesday (weekday)
@@ -215,9 +215,10 @@ describe('Pricing API consistency, snapshot immutability & anti-tampering', () =
 
   before(async () => {
     pricingService = createPricingService();
-    const bookingService = createBookingService(createMockTxFactory(), { pricingService });
-    const scheduleService = createScheduleService({ pricingService });
-    const app = createApp({ bookingService, scheduleService, pricingService });
+    const bookingService = createBookingService(createMockTxFactory(), {
+      pricingService, now: () => new Date('2026-12-21T00:00:00+07:00'),
+    });
+    const app = createApp({ bookingService, pricingService });
 
     token = jwt.sign({ sub: 3, email: 'sinhvien1@vnua.edu.vn', role: 'CUSTOMER' }, process.env.JWT_SECRET, {
       expiresIn: '1h',
@@ -235,17 +236,12 @@ describe('Pricing API consistency, snapshot immutability & anti-tampering', () =
     await new Promise((resolve) => server.close(resolve));
   });
 
-  it('returns dynamic normal/golden hour price in GET /api/schedule', async () => {
-    const res = await fetch(`${baseUrl}/schedule?date=2026-12-22&courtId=1`);
-    const body = await res.json();
-    assert.equal(res.status, 200);
-
-    const morningSlot = body.data.courts[0].slots.find((s) => s.slotId === 'slot-09');
-    const goldenSlot = body.data.courts[0].slots.find((s) => s.slotId === 'slot-18');
-    assert.equal(morningSlot.price, 200000);
-    assert.equal(morningSlot.isGoldenHour, false);
-    assert.equal(goldenSlot.price, 300000);
-    assert.equal(goldenSlot.isGoldenHour, true);
+  it('prices the same 11v11 field independently of its database ID', async () => {
+    const { pricingService: sqlPricing } = await import('../src/services/pricing.service.js');
+    for (const id of [1, 3, 22]) {
+      const db = { query: async sql => ({ rows: sql.includes('field_rates') ? [] : [{ id, type: '11v11' }] }) };
+      assert.deepEqual(await sqlPricing.getFieldRates(id, db), [350000, 400000, 500000, 400000, 500000, 600000]);
+    }
   });
 
   it('keeps quote === create booking === get booking snapshot even after rates change and ignores fake client totals', async () => {

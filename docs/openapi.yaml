@@ -5,10 +5,7 @@ info:
   description: |
     Đặc tả API chuẩn OpenAPI 3.0 cho hệ thống quản lý và đặt lịch thuê sân bóng đá **VNUA Sports**.
 
-    Tài liệu này làm hợp đồng tích hợp giữa **Frontend** (`frontend/`) và **Backend** (`backend/`), hỗ trợ đầy đủ 3 vai trò:
-    - **CUSTOMER** (Khách hàng): Tìm sân, xem lịch trống theo khung 30 phút (`06:00 - 22:00`), đặt sân + dịch vụ đi kèm, thanh toán cọc 30% (tại sân hoặc QR), theo dõi và hủy lịch trước giờ chơi.
-    - **STAFF** (Nhân viên): Toàn quyền xem & tạo đơn tại quầy, xác nhận lịch, nhận cọc, nhận sân (check-in), thêm dịch vụ phát sinh khi đang chơi, trả sân (check-out), thu đủ tiền, hủy lịch, bật/tắt bảo trì sân và quản lý danh mục dịch vụ.
-    - **OWNER** (Chủ sân): Toàn quyền của `STAFF`, cộng thêm tạo/sửa sân bóng (5, 7, 11 người), cấu hình 6 mức đơn giá theo khung giờ/ngày trong tuần và xem thống kê theo ngày/tháng.
+    Khách hàng (CUSTOMER) xem lịch, đặt sân và quản lý đơn cá nhân. Quản lý (OWNER) vận hành sân, quản lý giá và dịch vụ, thu tiền và xem báo cáo.
 
     ### Quy tắc nghiệp vụ cốt lõi
     - **Khung giờ hoạt động:** `06:00` đến `22:00`, chia bước `30 phút` (`hour` từ `6` đến `21.5`, bước `0.5`).
@@ -22,7 +19,7 @@ info:
     name: VNUA Sports Team
 
 servers:
-  - url: http://localhost:5000/api
+  - url: http://localhost:3000/api
     description: Local Development Server
   - url: https://api-staging.vnuasports.vn/api
     description: Staging Server
@@ -38,7 +35,7 @@ tags:
     description: Danh mục dịch vụ đi kèm (nước uống, áo tập, thuê bóng...)
   - name: Bookings
     description: Đặt sân, mô phỏng thanh toán QR, xem phiếu và hủy lịch
-  - name: Staff Operations
+  - name: Owner Operations
     description: Nghiệp vụ vận hành tại sân (xác nhận, nhận cọc, check-in, phát sinh, check-out, thu tiền)
   - name: Reports
     description: Báo cáo thống kê lượt đặt và tình trạng sân (Chủ sân)
@@ -102,7 +99,7 @@ paths:
     post:
       tags: [Auth]
       summary: Đăng nhập tài khoản
-      description: Hỗ trợ tài khoản mẫu `OWNER` (`owner@vnuasports.vn`), `STAFF` (`staff@vnuasports.vn`), `CUSTOMER` (`sinhvien1@vnua.edu.vn`).
+      description: Hỗ trợ tài khoản mẫu `OWNER` (`owner@vnuasports.vn`), `CUSTOMER` (`sinhvien1@vnua.edu.vn`).
       operationId: login
       requestBody:
         required: true
@@ -153,38 +150,8 @@ paths:
     get:
       tags: [Fields]
       summary: Lấy danh sách sân bóng
-      description: |
-        Trả về danh sách sân bóng (trang chủ / quản lý). Nếu truyền `date`, `hour` và `duration`, API tính kèm số khung giờ còn có thể đặt trong ngày (`availableHours`) và đơn giá áp dụng tại giờ đó (`appliedRate`).
+      description: Danh mục sân và bảng giá. Lịch trống lấy tại /fields/schedule.
       operationId: listFields
-      parameters:
-        - name: players
-          in: query
-          description: Lọc theo loại sân (`5`, `7`, `11`). Bỏ qua hoặc `0` để lấy tất cả.
-          schema:
-            type: integer
-            enum: [5, 7, 11]
-        - name: date
-          in: query
-          description: Ngày chơi dự kiến (`YYYY-MM-DD`) để tính khung giờ trống.
-          schema:
-            type: string
-            format: date
-            example: '2026-12-20'
-        - name: hour
-          in: query
-          description: Giờ bắt đầu dự kiến (`6` đến `21`, bước `0.5`). Ví dụ `18.5` là `18:30`.
-          schema:
-            type: number
-            format: float
-            example: 18
-        - name: duration
-          in: query
-          description: Thời lượng dự kiến (phút), tối thiểu `60`, bước `30`.
-          schema:
-            type: integer
-            minimum: 60
-            multipleOf: 30
-            default: 60
       responses:
         '200':
           description: Danh sách sân bóng
@@ -199,50 +166,39 @@ paths:
                         type: array
                         items:
                           $ref: '#/components/schemas/FieldSummary'
-    post:
+
+  /schedule:
+    get:
       tags: [Fields]
-      summary: Thêm sân bóng mới (Chỉ Chủ sân)
-      operationId: createField
-      security:
-        - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpsertFieldRequest'
+      deprecated: true
+      summary: Đọc lịch sân bóng theo định dạng cũ
+      description: |
+        Lấy lịch SQL chung, gộp từng cặp ô 30 phút thành một giờ. Chỉ hiển thị AVAILABLE khi cả hai ô đều trống.
+        Bốn thao tác ghi lịch mẫu trong /schedule/slots đã ngừng (410). Dùng /bookings cho nghiệp vụ đặt sân.
+      parameters:
+        - { name: date, in: query, schema: { type: string, format: date } }
+        - { name: courtId, in: query, schema: { type: integer } }
+        - { name: sportType, in: query, schema: { type: string } }
       responses:
-        '201':
-          description: Tạo sân thành công
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/ApiResponseBase'
-                  - type: object
-                    properties:
-                      data:
-                        $ref: '#/components/schemas/Field'
+        '200':
+          description: Cùng danh mục và giá thật, trả về courts, timeSlots và summary.
         '400':
           $ref: '#/components/responses/ValidationError'
-        '401':
-          $ref: '#/components/responses/UnauthorizedError'
-        '403':
-          $ref: '#/components/responses/ForbiddenError'
-        '409':
-          $ref: '#/components/responses/ConflictError'
 
   /fields/schedule:
     get:
       tags: [Fields]
       summary: Lấy ma trận lịch sân theo ngày
+      security: []
       description: |
-        Trả về trạng thái 32 slot (mỗi slot 30 phút từ `06:00` đến `22:00`) cho toàn bộ sân vào một ngày cụ thể:
+        Lịch công khai theo giờ Việt Nam (UTC+7), không chứa mã đơn hay thông tin khách hàng.
+        Mỗi sân có 32 ô 30 phút từ `06:00` đến `22:00`.
         - `0` (`AVAILABLE`): Còn trống
-        - `1` (`BOOKED`): Đã đặt (`PENDING_CONFIRMATION` hoặc `CONFIRMED`)
+        - `1` (`BOOKED`): Đã đặt, kể cả thời gian còn lại của lượt thuê trả sân sớm
         - `2` (`MAINTENANCE`): Bảo trì
         - `3` (`IN_USE`): Đang sử dụng
         - `4` (`PAST`): Đã qua thời điểm hiện tại
+        - `5` (`TEMP_LOCKED`): Tạm giữ trong thời gian chờ cọc QR, tự bỏ qua khi hết hạn
       operationId: getScheduleMatrix
       parameters:
         - name: date
@@ -275,39 +231,6 @@ paths:
           $ref: '#/components/responses/ValidationError'
 
   /fields/{id}:
-    get:
-      tags: [Fields]
-      summary: Lấy chi tiết sân bóng & bảng giá
-      operationId: getFieldById
-      parameters:
-        - $ref: '#/components/parameters/FieldIdPath'
-        - name: date
-          in: query
-          description: Nếu truyền `date` & `duration`, trả về danh sách `availableHours` có thể đặt.
-          schema:
-            type: string
-            format: date
-        - name: duration
-          in: query
-          schema:
-            type: integer
-            minimum: 60
-            multipleOf: 30
-            default: 60
-      responses:
-        '200':
-          description: Thông tin chi tiết sân bóng
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/ApiResponseBase'
-                  - type: object
-                    properties:
-                      data:
-                        $ref: '#/components/schemas/Field'
-        '404':
-          $ref: '#/components/responses/NotFoundError'
     patch:
       tags: [Fields]
       summary: Cập nhật thông tin sân bóng (Chỉ Chủ sân)
@@ -348,8 +271,8 @@ paths:
   /fields/{id}/maintenance:
     patch:
       tags: [Fields]
-      summary: Bật hoặc tắt chế độ bảo trì sân (Nhân viên / Chủ sân)
-      description: Bảo trì ngăn tạo đơn đặt mới trên sân này; các đơn đã có trước đó vẫn được giữ nguyên.
+      summary: Bật hoặc tắt chế độ bảo trì sân (Quản lý)
+      description: Ghi thời điểm bật/tắt vào maintenance_windows. Giữ đơn cũ, chặn đặt mới và nhận sân trong khi bảo trì. Không cho bật bảo trì khi đang sử dụng.
       operationId: toggleFieldMaintenance
       security:
         - bearerAuth: []
@@ -384,6 +307,9 @@ paths:
           $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+
+        '409':
+          $ref: '#/components/responses/ConflictError'
 
   /fields/{id}/rates:
     put:
@@ -449,7 +375,7 @@ paths:
                           $ref: '#/components/schemas/Service'
     post:
       tags: [Services]
-      summary: Thêm dịch vụ mới (Nhân viên / Chủ sân)
+      summary: Thêm dịch vụ mới (Quản lý)
       operationId: createService
       security:
         - bearerAuth: []
@@ -483,7 +409,7 @@ paths:
   /services/{id}:
     patch:
       tags: [Services]
-      summary: Cập nhật tên hoặc đơn giá dịch vụ (Nhân viên / Chủ sân)
+      summary: Cập nhật tên hoặc đơn giá dịch vụ (Quản lý)
       operationId: updateService
       security:
         - bearerAuth: []
@@ -526,7 +452,7 @@ paths:
   /bookings:
     get:
       tags: [Bookings]
-      summary: Lấy toàn bộ danh sách lịch đặt (Nhân viên / Chủ sân)
+      summary: Lấy toàn bộ danh sách lịch đặt (Quản lý)
       operationId: listAllBookings
       security:
         - bearerAuth: []
@@ -571,9 +497,9 @@ paths:
       tags: [Bookings]
       summary: Tạo đơn đặt sân mới (Chống trùng lịch)
       description: |
-        Tạo đơn đặt sân cho khách hàng hoặc đặt tại quầy bởi nhân viên/chủ sân.
-        - Kiểm tra khung giờ hợp lệ (`06:00 - 22:00`, `minutes >= 60`, bội số `30`).
-        - Nếu chọn `AT_FIELD` (`Tại sân`): tạo đơn ở trạng thái `PENDING_CONFIRMATION`, `paid = 0`.
+        Tạo đơn đặt sân cho khách hàng hoặc đặt tại quầy bởi quản lý.
+        - Kiểm tra giờ bắt đầu chưa qua theo giờ Việt Nam, kể cả khi dùng timeSlotIds (`06:00 - 22:00`, `minutes >= 60`, bội số `30`).
+        - Nếu chọn `AT_FIELD` (`Tại sân`): tạo đơn ở trạng thái `PENDING_CONFIRMATION`, `paid = 0`. Tự hết hạn khi hết giờ thuê nếu chưa xác nhận và chưa nhận tiền.
         - Nếu chọn `QR_TRANSFER` (`QR`): tạo đơn ở trạng thái tạm khóa `TEMP_LOCKED` với `holdExpiresAt = now + 10 phút` để giữ slot chờ thanh toán QR; sau khi gọi `/bookings/{code}/simulate-qr` (hoặc callback thanh toán) chuyển thành `CONFIRMED`. Nếu quá `holdExpiresAt` chưa thanh toán, worker/cronjob tự động chuyển đơn sang `EXPIRED` và mở lại slot.
         - Nếu bất kỳ slot 30 phút nào trong khoảng đặt đã có người giữ hoặc sân đang bảo trì, server phải trả về `409 Conflict` (tương thích kiểm thử tải `tests/concurrency-k6/booking-conflict.js`).
       operationId: createBooking
@@ -739,7 +665,7 @@ paths:
     get:
       tags: [Bookings]
       summary: Xem chi tiết phiếu đặt sân theo mã đơn
-      description: Khách hàng chỉ xem được đơn của mình; Nhân viên/Chủ sân xem được mọi đơn.
+      description: Khách hàng chỉ xem được đơn của mình; Quản lý xem được mọi đơn.
       operationId: getBookingByCode
       security:
         - bearerAuth: []
@@ -802,7 +728,7 @@ paths:
       description: |
         - Chuyển trạng thái đơn sang `CANCELLED` và giải phóng khung giờ trên lịch.
         - **Khách hàng:** chỉ được hủy trước giờ bắt đầu chơi khi đơn chưa nhận sân (`IN_USE`), chưa chờ thanh toán (`PENDING_PAYMENT`) và chưa hoàn thành (`COMPLETED`).
-        - **Nhân viên / Chủ sân:** có thể hủy đơn chưa nhận sân và chưa thanh toán đủ.
+        - **Quản lý:** có thể hủy đơn chưa nhận sân và chưa thanh toán đủ.
       operationId: cancelBooking
       security:
         - bearerAuth: []
@@ -841,8 +767,8 @@ paths:
 
   /bookings/{code}/confirm:
     patch:
-      tags: [Staff Operations]
-      summary: Xác nhận lịch đặt (Nhân viên / Chủ sân)
+      tags: [Owner Operations]
+      summary: Xác nhận lịch đặt (Quản lý)
       description: Chuyển trạng thái từ `PENDING_CONFIRMATION` sang `CONFIRMED`.
       operationId: confirmBooking
       security:
@@ -872,8 +798,8 @@ paths:
 
   /bookings/{code}/deposit:
     patch:
-      tags: [Staff Operations]
-      summary: Ghi nhận đã thu tiền cọc tại sân (Nhân viên / Chủ sân)
+      tags: [Owner Operations]
+      summary: Ghi nhận đã thu tiền cọc tại sân (Quản lý)
       description: Cập nhật `paid = bill.deposit` (30% tổng tiền ban đầu).
       operationId: collectDeposit
       security:
@@ -903,14 +829,15 @@ paths:
 
   /bookings/{code}/check-in:
     patch:
-      tags: [Staff Operations]
-      summary: Nhận sân / Check-in (Nhân viên / Chủ sân)
+      tags: [Owner Operations]
+      summary: Nhận sân / Check-in (Quản lý)
       description: |
         Chuyển đơn sang `IN_USE`. Yêu cầu:
         1. Trạng thái hiện tại là `CONFIRMED`
         2. Đã đặt cọc (`paid >= bill.deposit`)
         3. Đúng ngày chơi hôm nay và chưa quá giờ kết thúc
         4. Sân đó hiện không có đơn nào khác ở trạng thái `IN_USE`
+        5. Sân không bảo trì. Nếu nhận sớm, khóa cả các ô từ lúc nhận đến giờ đặt khi toàn bộ khoảng đó trống.
       operationId: checkInBooking
       security:
         - bearerAuth: []
@@ -939,8 +866,8 @@ paths:
 
   /bookings/{code}/extras:
     put:
-      tags: [Staff Operations]
-      summary: Cập nhật dịch vụ phát sinh khi đang sử dụng sân (Nhân viên / Chủ sân)
+      tags: [Owner Operations]
+      summary: Cập nhật dịch vụ phát sinh khi đang sử dụng sân (Quản lý)
       description: |
         Chỉ áp dụng khi đơn đang ở trạng thái `IN_USE` và chưa thanh toán đủ.
         Tính lại `bill.total = sum(bill.lines) + sum(added)`, giữ nguyên `bill.deposit` và `paid`.
@@ -986,10 +913,11 @@ paths:
 
   /bookings/{code}/check-out:
     patch:
-      tags: [Staff Operations]
-      summary: Trả sân / Check-out (Nhân viên / Chủ sân)
+      tags: [Owner Operations]
+      summary: Trả sân / Check-out (Quản lý)
       description: |
         Chuyển đơn từ `IN_USE` sang `COMPLETED` nếu đã thanh toán đủ, hoặc `PENDING_PAYMENT` nếu còn số dư chưa thu. Sau khi trả sân sẽ khóa chỉnh sửa dịch vụ phát sinh.
+        Chỉ nhả phần nhận sớm. Các ô đã thuê được giữ đến hết giờ đặt.
       operationId: checkOutBooking
       security:
         - bearerAuth: []
@@ -1018,8 +946,8 @@ paths:
 
   /bookings/{code}/collect-payment:
     patch:
-      tags: [Staff Operations]
-      summary: Thu đủ tiền còn lại và hoàn thành đơn (Nhân viên / Chủ sân)
+      tags: [Owner Operations]
+      summary: Thu đủ tiền còn lại và hoàn thành đơn (Quản lý)
       description: Cập nhật `paid = bill.total` và chuyển trạng thái đơn sang `COMPLETED`.
       operationId: collectRemainingPayment
       security:
@@ -1047,34 +975,35 @@ paths:
         '409':
           $ref: '#/components/responses/ConflictError'
 
-  /reports/overview:
+  /owner/stats:
     get:
       tags: [Reports]
-      summary: Thống kê hoạt động theo ngày hoặc tháng (Chỉ Chủ sân)
-      description: |
-        Trả về số lượt đặt trong kỳ (không tính đơn `CANCELLED`), số sân đang sử dụng hiện tại trên tổng số sân, danh sách các đơn gần nhất trong kỳ và tình trạng từng sân hôm nay.
-      operationId: getReportOverview
+      summary: Báo cáo doanh thu và công suất sân của quản lý
+      operationId: getOwnerStats
       security:
         - bearerAuth: []
+      description: |
+        Kỳ báo cáo bao gồm cả hai ngày theo giờ Việt Nam, mặc định là 7 ngày gần nhất.
+        projectedRevenue tính theo ngày chơi, gồm cả đơn chờ xác nhận và chờ thanh toán,
+        loại đơn tạm giữ, hủy và hết hạn. outstandingAmount là số còn thiếu của những đơn này.
+        collectedRevenue tính theo ngày giao dịch SUCCESS, gồm cọc và thu nốt trừ hoàn tiền,
+        kể cả QR mô phỏng. Khoản hoàn có thể khiến thực thu âm.
+        Công suất tính từ ô 30 phút trọn vẹn đầu tiên sau thời điểm tạo sân, trừ ô bảo trì.
+        Đơn chờ xác nhận chưa hết hạn chỉ tính vào dự kiến và pendingBookings, chưa tính vào công suất.
+        summary.totalRevenue và byField[].revenue giữ nguyên nghĩa là doanh thu dự kiến.
       parameters:
-        - name: period
+        - name: from
           in: query
-          required: true
-          description: Kỳ thống kê (`day` hoặc `month`).
-          schema:
-            type: string
-            enum: [day, month]
-            default: day
-        - name: date
+          schema: { type: string, format: date }
+        - name: to
           in: query
-          required: true
-          description: Giá trị ngày (`YYYY-MM-DD` khi `period=day`) hoặc tháng (`YYYY-MM` khi `period=month`).
-          schema:
-            type: string
-            example: '2026-12-17'
+          schema: { type: string, format: date }
+        - name: fieldId
+          in: query
+          schema: { type: integer, minimum: 1 }
       responses:
         '200':
-          description: Dữ liệu thống kê theo kỳ
+          description: Báo cáo tổng hợp và theo từng sân, số tiền tính bằng đồng
           content:
             application/json:
               schema:
@@ -1083,7 +1012,32 @@ paths:
                   - type: object
                     properties:
                       data:
-                        $ref: '#/components/schemas/ReportOverview'
+                        type: object
+                        properties:
+                          range: { type: object }
+                          role: { type: string, enum: [OWNER] }
+                          byStatus: { type: object }
+                          summary:
+                            allOf:
+                              - $ref: '#/components/schemas/RevenueStats'
+                              - type: object
+                                properties:
+                                  totalRevenue: { type: integer, format: int64 }
+                                  occupancyRate: { type: number }
+                                  totalCapacitySlots: { type: integer }
+                                  totalSlotsBooked: { type: integer }
+                          byField:
+                            type: array
+                            items:
+                              allOf:
+                                - $ref: '#/components/schemas/RevenueStats'
+                                - type: object
+                                  properties:
+                                    fieldId: { type: integer }
+                                    fieldName: { type: string }
+                                    revenue: { type: integer, format: int64 }
+                                    slotsBooked: { type: integer }
+                                    capacitySlots: { type: integer }
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -1222,7 +1176,7 @@ components:
 
     UserRole:
       type: string
-      enum: [CUSTOMER, STAFF, OWNER]
+      enum: [CUSTOMER, OWNER]
       example: CUSTOMER
 
     User:
@@ -1388,8 +1342,9 @@ components:
         `1`: Đã đặt (`BOOKED`),
         `2`: Bảo trì (`MAINTENANCE`),
         `3`: Đang sử dụng (`IN_USE`),
-        `4`: Đã qua (`PAST`)
-      enum: [0, 1, 2, 3, 4]
+        `4`: Đã qua (`PAST`),
+        `5`: Tạm giữ (`TEMP_LOCKED`)
+      enum: [0, 1, 2, 3, 4, 5]
 
     ScheduleSlot:
       type: object
@@ -1406,7 +1361,7 @@ components:
           $ref: '#/components/schemas/SlotState'
         stateLabel:
           type: string
-          enum: ['Còn trống', 'Đã đặt', 'Bảo trì', 'Đang sử dụng', 'Đã qua']
+          enum: ['Còn trống', 'Đã đặt', 'Bảo trì', 'Đang sử dụng', 'Đã qua', 'Tạm giữ']
           example: Còn trống
 
     ScheduleMatrixResponse:
@@ -1443,8 +1398,14 @@ components:
                 enum: [5, 7, 11]
               maintenance:
                 type: boolean
+              overdue:
+                type: boolean
+                default: false
+                description: Quá giờ chưa trả sân. Ô hiện tại ở trạng thái đang sử dụng, các ô tiếp theo giữ lịch cũ.
               slots:
                 type: array
+                minItems: 32
+                maxItems: 32
                 items:
                   $ref: '#/components/schemas/ScheduleSlot'
 
@@ -1597,7 +1558,7 @@ components:
         - `IN_USE`: Đang sử dụng (đã check-in)
         - `PENDING_PAYMENT`: Đã trả sân, chờ thu đủ tiền còn lại
         - `COMPLETED`: Hoàn thành & đã thanh toán đủ
-        - `CANCELLED`: Đã hủy bởi khách hàng hoặc nhân viên/chủ sân
+        - `CANCELLED`: Đã hủy bởi khách hàng hoặc quản lý
         - `EXPIRED`: Hết hạn tạm khóa (worker tự động hủy & giải phóng slot)
       enum:
         - TEMP_LOCKED
@@ -1713,6 +1674,17 @@ components:
           $ref: '#/components/schemas/PaymentMethod'
         status:
           $ref: '#/components/schemas/BookingStatus'
+        payments:
+          type: array
+          description: Các giao dịch thành công theo thời gian, chỉ dành cho chủ đơn và quản lý.
+          items:
+            type: object
+            required: [kind, amount, method, occurredAt]
+            properties:
+              kind: { type: string, enum: [DEPOSIT, BALANCE, REFUND] }
+              amount: { type: integer, format: int64 }
+              method: { $ref: '#/components/schemas/PaymentMethod' }
+              occurredAt: { type: string, format: date-time }
         paymentStatus:
           $ref: '#/components/schemas/PaymentStatus'
         paid:
@@ -1737,53 +1709,19 @@ components:
           format: date-time
           example: '2026-12-17T07:30:00.000Z'
 
-    ReportOverview:
+    RevenueStats:
       type: object
-      required: [period, date, totalBookings, fieldsInUse, totalFields, totalRevenue, collectedRevenue, recentBookings, todayFieldStatus]
       properties:
-        period:
-          type: string
-          enum: [day, month]
-          example: day
-        date:
-          type: string
-          example: '2026-12-17'
-        totalBookings:
-          type: integer
-          description: Tổng số lượt đặt trong kỳ (không tính đơn đã hủy)
-          example: 12
-        fieldsInUse:
-          type: integer
-          description: Số sân đang có đơn `IN_USE` tại thời điểm hiện tại
-          example: 1
-        totalFields:
-          type: integer
-          example: 4
-        totalRevenue:
-          type: integer
-          description: Tổng giá trị hóa đơn trong kỳ (VND)
-          example: 4850000
-        collectedRevenue:
-          type: integer
-          description: Tổng số tiền đã thực thu trong kỳ (VND)
-          example: 3120000
-        recentBookings:
-          type: array
-          description: Tối đa 5 đơn gần nhất trong kỳ
-          items:
-            $ref: '#/components/schemas/Booking'
-        todayFieldStatus:
-          type: array
-          items:
-            type: object
-            required: [fieldId, fieldName, maintenance]
-            properties:
-              fieldId:
-                type: integer
-                example: 1
-              fieldName:
-                type: string
-                example: Sân cỏ nhân tạo VNUA 1
-              maintenance:
-                type: boolean
-                example: false
+        pendingBookings: { type: integer, description: Lượt chờ xác nhận }
+        beforeOpeningSlots: { type: integer, description: Số ô trước khi sân hoạt động }
+        maintenanceSlots: { type: integer, description: Số ô 30 phút bị trừ vì bảo trì }
+        projectedRevenue: { type: integer, format: int64 }
+        collectedRevenue: { type: integer, format: int64 }
+        deposits: { type: integer, format: int64 }
+        balances: { type: integer, format: int64 }
+        refunds: { type: integer, format: int64 }
+        outstandingAmount: { type: integer, format: int64 }
+        totalBookings: { type: integer }
+        confirmedBookings: { type: integer }
+        tempLockedBookings: { type: integer }
+        cancelledBookings: { type: integer }

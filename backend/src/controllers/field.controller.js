@@ -11,9 +11,19 @@ export function createFieldController(fieldService = defaultFieldService) {
     }
   }
 
+  async function getScheduleMatrix(req, res, next) {
+    try {
+      const schedule = await fieldService.getScheduleMatrix(req.query.date, req.query.players);
+      res.set('Cache-Control', 'no-store');
+      return sendSuccess(res, 200, 'Lấy lịch sân thành công', schedule);
+    } catch (err) {
+      return next(err);
+    }
+  }
+
   async function updateField(req, res, next) {
     try {
-      const updated = await fieldService.updateField(req.params.id, req.body || {});
+      const updated = await fieldService.updateField(req.params.id, req.body || {}, req.user.id);
       return sendSuccess(res, 200, 'Cập nhật sân bóng thành công', updated);
     } catch (err) {
       return next(err);
@@ -23,8 +33,8 @@ export function createFieldController(fieldService = defaultFieldService) {
   async function toggleMaintenance(req, res, next) {
     try {
       const updated = await fieldService.updateField(req.params.id, {
-        maintenance: Boolean(req.body?.maintenance),
-      });
+        maintenance: req.body?.maintenance ?? null,
+      }, req.user.id);
       return sendSuccess(res, 200, 'Cập nhật trạng thái bảo trì thành công', updated);
     } catch (err) {
       return next(err);
@@ -42,6 +52,7 @@ export function createFieldController(fieldService = defaultFieldService) {
 
   return {
     listFields,
+    getScheduleMatrix,
     updateField,
     toggleMaintenance,
     updateFieldRates,

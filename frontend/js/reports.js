@@ -1,12 +1,13 @@
 import { api, getRole, isManager, safe } from './common.js';
 import {
-    bookings, fields, live, money, dateKey, orderTime, orderStatus
+    bookings, fields, live, money, dateKey, vietnamNow, orderTime, orderStatus
 } from './data.js';
 
 const SLOTS_PER_DAY = 32; // 06:00 - 22:00, khớp backend/src/services/stats.service.js
 
 const sectionEl = document.querySelector('#reports');
 const fromInput = document.querySelector('#reportFrom');
+const monthInput = document.querySelector('#reportMonth');
 const toInput = document.querySelector('#reportTo');
 const fieldSelect = document.querySelector('#reportField');
 const measureSelect = document.querySelector('#measure');
@@ -21,7 +22,8 @@ let reportVersion = 0;
 let lastReport = null;
 
 function setQuickRange(days) {
-    const end = new Date();
+    monthInput.value = '';
+    const end = vietnamNow();
     const start = new Date(end.getTime() - (days - 1) * 24 * 60 * 60 * 1000);
     if (fromInput) fromInput.value = dateKey(start);
     if (toInput) toInput.value = dateKey(end);
@@ -71,12 +73,14 @@ function renderMetrics(summary) {
     if (!metricsEl) return;
     const cards = [
         ['Tổng lượt đặt', summary.totalBookings],
-        ['Đã xác nhận / Hoàn tất', summary.confirmedBookings],
+        ['Lượt tính vào công suất', summary.confirmedBookings],
         ['Đang tạm khóa', summary.tempLockedBookings],
         ['Đã hủy / Hết hạn', summary.cancelledBookings],
     ];
-    if (summary.totalRevenue !== undefined) {
-        cards.unshift(['Doanh thu ước tính', money(summary.totalRevenue)]);
+    const projected = summary.projectedRevenue ?? summary.totalRevenue;
+    if (projected !== undefined) cards.unshift(['Doanh thu dự kiến', money(projected)]);
+    if (summary.collectedRevenue !== undefined) {
+        cards.unshift(['Doanh thu thực thu', money(summary.collectedRevenue)]);
     }
 
     metricsEl.innerHTML = cards
@@ -96,6 +100,12 @@ function renderRing(summary) {
     capacityEl.textContent = available
         ? `${used / 2} / ${available / 2} giờ sân đã đặt (${used} / ${available} slot 30 phút)`
         : 'Không có giờ sân khả dụng.';
+    if (summary.beforeOpeningSlots) {
+        capacityEl.textContent += ' Chỉ tính giờ hoạt động từ khi từng sân được tạo.';
+    }
+    if (summary.maintenanceSlots) {
+        capacityEl.textContent += ' Đã trừ ' + summary.maintenanceSlots / 2 + ' giờ bảo trì.';
+    }
 }
 
 function renderBreakdown(report) {
@@ -106,29 +116,37 @@ function renderBreakdown(report) {
         return;
     }
 
-    const byAmount = !measureSelect || measureSelect.value === 'paid';
-    const maxRevenue = Math.max(1, ...byField.map((f) => Number(f.revenue || 0)));
-    const perFieldCapacity = Math.max(0, Number(range.days || 1) * SLOTS_PER_DAY);
+    const measure = measureSelect?.value || 'revenue';
+    const byAmount = measure !== 'usage';
+    const revenue = (field) => measure === 'collectedRevenue'
+        ? field.collectedRevenue
+        : field.projectedRevenue ?? field.revenue;
+    // Một kỳ chỉ có hoàn tiền có thể có thực thu âm.
+    const maxRevenue = Math.max(1, ...byField.map((field) => Math.abs(revenue(field) ?? 0)));
+    const fullCapacity = Number(range.days || 1) * SLOTS_PER_DAY;
 
     breakdownEl.innerHTML = byField.map((f) => {
+        const perFieldCapacity = f.capacitySlots ?? fullCapacity;
         const used = Number(f.slotsBooked || 0);
-        const rev = Number(f.revenue || 0);
-        const ratio = byAmount ? rev / maxRevenue : (perFieldCapacity ? used / perFieldCapacity : 0);
-        const value = byAmount ? money(rev) : formatPercent(used, perFieldCapacity);
+        const pending = f.pendingBookings ? ` · ${f.pendingBookings} chờ xác nhận` : '';
+        const rev = revenue(f);
+        const usage = perFieldCapacity ? used / perFieldCapacity : 0;
+        const ratio = byAmount ? Math.abs(rev ?? 0) / maxRevenue : usage;
+        const value = byAmount ? (rev == null ? '—' : money(rev)) : formatPercent(used, perFieldCapacity);
         return `
             <div class="bar-label">
                 <strong>${safe(f.fieldName)}</strong>
                 <b>${safe(value)}</b>
             </div>
-            <div class="track"><i style="width:${Math.min(100, Math.max(0, ratio * 100))}%"></i></div>
-            <small>${used / 2} / ${perFieldCapacity / 2} giờ sân · ${f.confirmedBookings}/${f.totalBookings} lượt hợp lệ</small>`;
+            <div class="track${byAmount && rev < 0 ? ' negative' : ''}"><i style="width:${Math.min(100, Math.max(0, ratio * 100))}%"></i></div>
+            <small>${used / 2} / ${perFieldCapacity / 2} giờ sân · ${f.confirmedBookings}/${f.totalBookings} lượt tính công suất${pending}</small>`;
     }).join('');
 }
 
 function renderRecent(range, fieldId) {
     if (!recentEl) return;
     if (!live.orders) {
-        recentEl.innerHTML = '<p>Chưa có API danh sách đơn để hiển thị lịch đặt gần nhất.</p>';
+        recentEl.innerHTML = '<p>Chưa tải được lịch đặt gần nhất. Hãy làm mới trang để thử lại.</p>';
         return;
     }
     const rows = bookings
@@ -191,9 +209,16 @@ export async function showReport() {
 
         lastReport = { byField, range };
         if (sourceEl) {
-            sourceEl.textContent = summary.totalBookings === 0
-                ? `Không có lượt đặt nào từ ${range.from} đến ${range.to}.`
-                : `Dữ liệu thực tế từ ${range.from} đến ${range.to}. Doanh thu ước tính theo bảng giá máy chủ.`;
+            const period = `Từ ${range.from} đến ${range.to} (giờ Việt Nam).`;
+            const collected = summary.collectedRevenue === undefined
+                ? 'Chưa có dữ liệu thực thu.'
+                : `Thực thu theo ngày giao dịch gồm ${money(summary.deposits)} tiền cọc và ${money(summary.balances)} thu thêm, trừ ${money(summary.refunds)} đã hoàn.`;
+            let projected = 'Dự kiến theo ngày chơi, gồm cả đơn chờ thanh toán.';
+            if (summary.pendingBookings) {
+                projected += ` Đã tính ${summary.pendingBookings} đơn chờ xác nhận vào dự kiến, chưa tính vào công suất.`;
+            }
+            const outstanding = summary.outstandingAmount === undefined ? '' : ` Còn phải thu ${money(summary.outstandingAmount)}.`;
+            sourceEl.textContent = `${period} ${collected}\n${projected}${outstanding}`;
         }
 
         renderMetrics(summary);
@@ -221,8 +246,17 @@ export function setupReports() {
     setQuickRange(7);
     populateFieldOptions();
 
-    fromInput.onchange = () => void showReport();
-    toInput.onchange = () => void showReport();
+    monthInput.onchange = () => {
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthInput.value) || !monthInput.validity.valid) return;
+        const [year, month] = monthInput.value.split('-').map(Number);
+        fromInput.value = monthInput.value + '-01';
+        toInput.value = dateKey(new Date(year, month, 0));
+        void showReport();
+    };
+    fromInput.onchange = toInput.onchange = () => {
+        monthInput.value = '';
+        void showReport();
+    };
     if (fieldSelect) fieldSelect.onchange = () => void showReport();
     if (measureSelect) {
         measureSelect.onchange = () => {

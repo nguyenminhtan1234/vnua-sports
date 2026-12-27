@@ -23,46 +23,49 @@ Giá thuê được tính từng 30 phút và gộp các ô liền nhau có cùn
 
 ## Chức năng và nguồn dữ liệu
 
-Giao diện dùng đường dẫn trong `docs/openapi.yaml` và xác thực bằng `/api/auth/me`. Chỉ khi API đọc trả 404 mới dùng nguồn dữ liệu giới hạn tương ứng. Các lỗi máy chủ hoặc lỗi quyền không được xem là lưu thành công.
+Các đường dẫn dưới đây dùng chung tiền tố `/api`. Giao diện kiểm tra phiên qua `GET /auth/me` và chỉ chấp nhận CUSTOMER (Khách hàng) hoặc OWNER (Quản lý).
 
-| Chức năng | Khi có API | Với backend ở commit 093308e |
-|---|---|---|
-| Sân | GET /fields, PATCH /fields/{id} | Đọc data/fields.json. Chỉ sửa sân có sẵn khi máy chủ hỗ trợ API quản lý sân. |
-| Lịch | GET /fields/schedule?date=YYYY-MM-DD, làm mới sau 30 giây | Hiển thị các phiếu trong phiên. Không dùng /schedule vì có sân và bước giờ khác |
-| Báo giá | POST /bookings/quote | Lịch, chi tiết, liên hệ và xác nhận dùng `data.bill`. Giá tạm tính hiển thị trước khi nhận phản hồi hoặc khi API không khả dụng. |
-| Đặt sân | POST /bookings gửi thông tin liên hệ, sân, giờ, phút, dịch vụ có mã và phương thức | Đơn và ô giờ lưu trong SQL Server. Máy chủ tính lại giá và lưu bản chụp hóa đơn trong bộ nhớ của tiến trình. |
-| Bảng giá | PUT /fields/{id}/rates | Giá trong tab chỉ để tham khảo. Máy chủ dùng bảng giá cấu hình sẵn, chưa đọc field_rates. |
-| Dịch vụ | GET, POST /services và PATCH /services/{id} | Mặc định có nước uống, áo tập và thuê bóng. Dịch vụ mới chỉ có trong tab, chưa gửi được nếu thiếu mã. |
-| Bảo trì | PATCH /fields/{id}/maintenance | Chỉ đánh dấu trong tab. Không mở sân đã bảo trì trong bản xuất |
-| Đơn | Khách dùng GET /bookings/my, quản lý dùng GET /bookings | Chỉ thấy các phiếu nhận từ server trong phiên. Hủy đơn chỉ mở khi có API danh sách và cần máy chủ xác nhận |
-| Sổ quầy | Các API xác nhận, cọc, nhận sân, dịch vụ, trả sân, thu tiền theo mã đơn | Ghi nhận trên phiếu trong tab quản lý. Không có thu tiền trực tuyến hoặc cập nhật trạng thái trong SQL Server |
-| Thống kê | GET /owner/stats?from=YYYY-MM-DD&to=YYYY-MM-DD và fieldId tùy chọn | Quản lý xem lượt đặt, doanh thu ước tính và tỷ lệ lấp đầy theo sân. |
+| Chức năng | API và cách hoạt động |
+|---|---|
+| Sân và giá | `GET /fields`, `PATCH /fields/{id}`, `PATCH /fields/{id}/maintenance`, `PUT /fields/{id}/rates`. Địa chỉ chung do máy chủ trả về, chỉ xem. |
+| Lịch | Khách và quản lý cùng dùng `GET /fields/schedule?date=YYYY-MM-DD`. Khi mất kết nối, lịch ngừng cho chọn ô và hiển thị hướng dẫn tải lại. |
+| Báo giá và đặt sân | `POST /bookings/quote` và `POST /bookings`. Nếu giá thay đổi khi kiểm tra lại, khách cần xác nhận lần nữa. |
+| Phiếu | `GET /bookings/{code}`. Trong thời gian tạm giữ, phiếu tự kiểm tra trạng thái mỗi 10 giây khi tab đang hiển thị. |
+| QR | `POST /bookings/{code}/simulate-qr` chỉ mô phỏng. Hình QR minh họa không có thông tin chuyển khoản. Khi môi trường tắt mô phỏng, giao diện hiển thị phản hồi của máy chủ. |
+| Tại quầy | Quản lý xác nhận lịch, thu cọc, nhận sân, sửa dịch vụ phát sinh, trả sân và thu phần còn lại bằng các API theo mã đơn. Thao tác hủy dùng `POST /bookings/{code}/cancel`. |
+| Dịch vụ | `GET /services` chỉ lấy dịch vụ đang cung cấp. Quản lý dùng thêm `?includeInactive=true`, `POST /services` và `PATCH /services/{id}` để xem, thêm, sửa, tạm ngừng và mở lại. |
+| Thống kê | `GET /owner/stats` với `from`, `to` và `fieldId` tùy chọn. Chọn tháng sẽ lấy đủ các ngày trong tháng. Thực thu theo ngày giao dịch (giờ Việt Nam) bằng cọc cộng tiền thu nốt trừ tiền hoàn, gồm QR mô phỏng thành công. Dự kiến theo ngày chơi gồm cả đơn chờ xác nhận và chờ thanh toán, loại đơn tạm giữ, hủy và hết hạn. Còn phải thu tính riêng trên các đơn trong kỳ chơi. |
 
-Đăng xuất hoặc đóng tab sẽ mất phần cục bộ, kể cả ghi nhận tại quầy. Đơn đã gửi thành công tới backend vẫn nằm trong database. Lưu mã đơn trước khi đăng xuất. Giá và tiền đặt cọc cuối cùng cần được xác nhận với quầy khi API chưa trả hóa đơn.
+Lịch dùng giờ Việt Nam. Quản lý chỉ nhận sớm khi toàn bộ khoảng trước giờ thuê còn trống. Khi trả sân sớm, hệ thống nhả các ô nhận sớm nhưng giữ các ô đã thuê đến hết giờ. Tiền sân và công suất tính theo thời lượng đã đặt. Khi khách chưa trả sân sau giờ kết thúc, quản lý thấy cảnh báo quá giờ. Ô hiện tại hiển thị đang sử dụng và việc nhận đơn tiếp theo bị chặn, các ô sau vẫn có thể đặt trước.
+
+Chi tiết đơn hiển thị các giao dịch thành công từ `payments`, gồm thời gian, phương thức và số tiền. Khi quản lý hủy đơn đã cọc, phiếu ghi khoản hoàn âm và lý do hủy. QR chỉ mô phỏng.
+
+Công suất lấy `capacitySlots` của từng sân và `totalCapacitySlots` của cả kỳ. Mỗi ngày có 32 ô từ 06:00 đến 22:00. Mỗi ô bị bảo trì một phần hay toàn bộ được trừ một lần, trừ khi đã có đơn thuê. Bắt đầu tính từ ô trọn vẹn đầu tiên sau khi tạo sân theo giờ Việt Nam. Đơn chờ xác nhận giữ ô và tính vào dự kiến, chưa tính công suất. Đơn chưa xác nhận và chưa cọc tự hết hạn cuối giờ thuê. Đơn tạm giữ QR, hủy, hết hạn không tính. Đợt bảo trì đang mở tính đến hết kỳ, báo cáo tự tính lại khi mở sân. Các đợt cũ chưa ghi vào `maintenance_windows` không thể suy ra.
+
+Lịch và danh sách đơn tự làm mới sau 30 giây khi tab hiển thị. Máy chủ kiểm tra trùng lịch khi tạo đơn. Nếu API danh sách chưa có, phiếu trong phiên và sổ quầy dự phòng chỉ tồn tại trong tab. Đăng xuất sẽ xóa dữ liệu cục bộ.
 
 ## Kiểm tra theo vai trò
 
-1. **Khách hàng** — Chọn sân, ngày, khung giờ liên tục từ 60 phút. So sánh chi phí ngày thường và cuối tuần, chọn dịch vụ, kiểm tra cọc 30%. Khi đặt trùng, server trả 409 và giao diện quay về lịch. Việc gửi đơn thành công tạo dữ liệu thật.
-2. **Quản lý** — Mở Quản lý sân → Đặt tại quầy. Kiểm tra xác nhận lịch, thu cọc, nhận sân, dịch vụ phát sinh, trả sân và thu phần còn lại. Kiểm tra bảo trì, bảng giá và dịch vụ. Trong Thống kê, thử bộ lọc theo sân, khoảng ngày và các mốc 1, 7, 30 ngày.
+1. **Khách hàng** — Tìm sân, chọn giờ qua hai mức giá, thêm dịch vụ và kiểm tra cọc 30%. Thử cọc tại sân, mô phỏng QR và để hết hạn giữ chỗ. Mở lại phiếu bằng mã đơn sau khi đăng nhập. Đơn chưa cọc được tự hủy trước giờ chơi. Đơn đã cọc cần liên hệ quản lý.
+2. **Quản lý** — Đối chiếu lịch với khách, kiểm tra hủy và ghi nhận hoàn cọc. Thử nhận sân, thêm dịch vụ, trả sân và thu nốt. Tạm ngừng một dịch vụ rồi kiểm tra danh mục của khách. Lọc thống kê theo sân, khoảng ngày và tháng 2 năm nhuận.
+3. **Hai phiên** — Chọn cùng sân và giờ từ hai tài khoản, kiểm tra máy chủ từ chối đơn trùng. Mở phiếu tạm giữ ở hai phiên được phép để kiểm tra đồng bộ khi một bên mô phỏng cọc.
 
-Giao diện chỉ chấp nhận hai vai trò do API trả về. `CUSTOMER` là Khách hàng và `OWNER` là Quản lý. Trang quản lý yêu cầu tài khoản Quản lý, kể cả khi mở trực tiếp bằng đường dẫn. Máy chủ vẫn kiểm tra quyền cho từng API.
+Chỉ sử dụng dữ liệu thử nghiệm. Khi kết nối SQL Server, thao tác tạo đơn, ghi nhận cọc mô phỏng và hủy đơn có thể ghi dữ liệu vào hệ thống.
 
 ## Cập nhật danh sách sân
 
-Sau khi thay đổi sân trong SQL Server, chạy đoạn PowerShell sau **từ thư mục backend** trên máy đã cấu hình `.env`. Lệnh chỉ đọc bốn cột công khai, ghi đè tệp JSON bên FE và không thay đổi SQL Server.
+Trang chủ ưu tiên danh mục từ API. Khi mất kết nối, JSON chỉ cung cấp thông tin tham khảo của A1, B1 và C1. Lịch và tạo đơn luôn cần máy chủ. Giá riêng đã lưu được ưu tiên, nếu thiếu bảng giá thì dùng mức mặc định của loại 5, 7 hoặc 11 người.
+
+Để đồng bộ lại bản dự phòng, chạy từ thư mục backend khi API ở cổng 3000 đang hoạt động. Chỉ xuất thông tin công khai và sáu mức giá.
 
 ```powershell
 @'
-import 'dotenv/config';
 import { writeFile } from 'node:fs/promises';
-import { getPool } from './src/config/db.js';
-const pool = await getPool();
-try {
-    const { recordset } = await pool.request().query('SELECT id, name, type, status FROM fields ORDER BY id');
-    await writeFile('../frontend/data/fields.json', JSON.stringify(recordset, null, 4) + '\n');
-} finally {
-    await pool.close();
-}
+const response = await fetch('http://localhost:3000/api/fields');
+const { data } = await response.json();
+if (!response.ok || !data?.length) throw new Error('Không đọc được danh mục sân');
+const fields = data.map(({ id, name, type, status, rates }) => ({ id, name, type, status, rates }));
+await writeFile('../frontend/data/fields.json', JSON.stringify(fields, null, 4) + '\n');
 '@ | node --input-type=module
 ```
 
