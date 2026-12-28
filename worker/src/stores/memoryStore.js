@@ -2,7 +2,7 @@ import { BOOKING_STATUS, buildSlotKey } from '../constants.js';
 
 /**
  * In-memory transactional store mô phỏng đúng schema & ràng buộc UNIQUE `active_slot_key`
- * của PostgreSQL (`bookings` + `booking_slots`) dùng cho unit/integration tests.
+ * của SQL Server 2022 (`bookings` + `booking_slots`) dùng cho unit/integration tests.
  */
 export class MemoryBookingStore {
   constructor() {
@@ -92,7 +92,7 @@ export class MemoryBookingStore {
   }
 
   /**
-   * Thực thi giống câu lệnh SQL CTE nguyên tử ở PostgreSQL:
+   * Thực thi giống transaction SQL Server nguyên tử ở SqlServerBookingStore:
    * chỉ khóa/chuyển sang EXPIRED các đơn vẫn đang là TEMP_LOCKED và holdExpiresAt < cutoff,
    * sau đó giải phóng đúng các slot thuộc các đơn vừa chuyển trạng thái.
    */

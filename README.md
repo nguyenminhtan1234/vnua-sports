@@ -9,9 +9,8 @@ vnua-sports/
 ├── backend/              # Node.js + Express 5 + Prisma 6 + SQL Server 2022 + Redis
 │   ├── prisma/           # schema.prisma & seed.js
 │   └── src/
-│       ├── config/       # PrismaClient, Redis lock helper
+│       ├── config/       # Kết nối SQL Server (db.js dùng mssql)
 │       ├── controllers/  # auth, field, booking, staff, owner, service
-│       ├── jobs/         # releaseExpiredSlots.js (nhả slot Tạm khóa sau 10 phút)
 │       ├── middlewares/  # JWT auth, RBAC authorize, error handler (409 Conflict)
 │       ├── routes/       # Express routers (/api/*)
 │       ├── services/     # pricing.service.js, booking.service.js
@@ -69,7 +68,7 @@ Backend Express đã được cấu hình phục vụ trực tiếp Frontend t�
 node scripts/smoke-test.mjs --url http://localhost:3000
 ```
 
-Khi triển khai với Docker Compose và Nginx trên cổng 80, tạo `.env.staging` riêng trên máy chủ. Đặt `WORKER_STORE_MODE=sqlserver`, `MSSQL_DB=vnua_sports`, `COMPOSE_PROFILES=with-backend` và cấu hình `MSSQL_SA_PASSWORD`, `JWT_SECRET` riêng. Mẫu cũ dùng PostgreSQL cho Worker. Kiểm tra SQL Server đã có đủ 10 bảng trước khi nhận đơn.
+Khi triển khai với Docker Compose và Nginx trên cổng 80, tạo `.env.staging` riêng trên máy chủ. Đặt `WORKER_STORE_MODE=sqlserver`, `MSSQL_DB=vnua_sports`, `COMPOSE_PROFILES=with-backend` và cấu hình `MSSQL_SA_PASSWORD`, `JWT_SECRET` riêng. Worker mặc định dùng SqlServerBookingStore (`STORE_MODE=sqlserver`), hoặc MemoryBookingStore (`STORE_MODE=memory`) khi chạy test. Kiểm tra SQL Server đã có đủ 10 bảng trước khi nhận đơn.
 
 ```bash
 docker compose --env-file .env.staging -f docker-compose.yml -f docker-compose.staging.yml --profile with-backend up -d --build

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { BOOKING_STATUS, DEFAULT_CANCEL_REASON, buildSlotKey } from '../src/constants.js';
 import { releaseExpiredHolds } from '../src/releaseExpiredHolds.js';
 import { MemoryBookingStore } from '../src/stores/memoryStore.js';
-import { PostgresBookingStore } from '../src/stores/postgresStore.js';
+import { SqlServerBookingStore } from '../src/stores/sqlServerStore.js';
 
 const silentLogger = { info() {}, error() {} };
 
@@ -175,72 +175,102 @@ test('An toàn trước race condition khi khách thanh toán QR ngay trước l
   assert.equal(store.isSlotAvailable(2, '2026-12-20', 19.5), false);
 });
 
-test('PostgresBookingStore thực thi transaction nguyên tử và ROLLBACK khi lỗi SQL', async () => {
-  const queries = [];
-  let released = false;
-  const fakePool = {
-    async connect() {
+test('SqlServerBookingStore thực thi transaction nguyên tử và ROLLBACK khi lỗi SQL', async () => {
+  function createFakeSql(onQuery) {
+    const events = [];
+    const queries = [];
+
+    class Transaction {
+      constructor(pool) {
+        this.pool = pool;
+      }
+      async begin() {
+        events.push('begin');
+      }
+      async commit() {
+        events.push('commit');
+      }
+      async rollback() {
+        events.push('rollback');
+      }
+    }
+
+    class Request {
+      constructor(tx) {
+        this.tx = tx;
+        this.inputs = {};
+      }
+      input(name, value) {
+        this.inputs[name] = value;
+        return this;
+      }
+      async query(sql) {
+        const trimmed = sql.trim();
+        queries.push({ sql: trimmed, inputs: { ...this.inputs } });
+        return onQuery(trimmed, this.inputs);
+      }
+    }
+
+    return { sql: { Transaction, Request }, events, queries };
+  }
+
+  const fake = createFakeSql((sql) => {
+    if (sql.includes('UPDATE bookings')) {
+      return { recordset: [{ id: 101, code: 'VNUA-3001' }] };
+    }
+    if (sql.includes('UPDATE booking_slots')) {
       return {
-        async query(sql, params) {
-          queries.push({ sql: sql.trim(), params });
-          if (sql.includes('WITH expired AS')) {
-            return {
-              rows: [
-                {
-                  expired_codes: ['VNUA-3001'],
-                  released_slot_keys: ['1_2026-12-20_18', '1_2026-12-20_18.5'],
-                },
-              ],
-            };
-          }
-          return { rows: [] };
-        },
-        release() {
-          released = true;
-        },
+        recordset: [
+          { active_slot_key: '1_2026-12-20_18' },
+          { active_slot_key: '1_2026-12-20_18.5' },
+        ],
       };
-    },
-  };
+    }
+    return { recordset: [] };
+  });
 
-  const pgStore = new PostgresBookingStore(fakePool);
+  const sqlStore = new SqlServerBookingStore({}, fake.sql);
   const cutoff = new Date('2026-12-20T10:15:00.000Z');
-  const res = await releaseExpiredHolds({ store: pgStore, now: cutoff, logger: silentLogger });
+  const res = await releaseExpiredHolds({ store: sqlStore, now: cutoff, logger: silentLogger });
 
-  assert.equal(released, true);
-  assert.equal(queries[0].sql, 'BEGIN');
-  assert.match(queries[1].sql, /WHERE status = \$3\s+AND hold_expires_at IS NOT NULL\s+AND hold_expires_at < \$4/);
-  assert.deepEqual(queries[1].params, [
-    BOOKING_STATUS.EXPIRED,
-    DEFAULT_CANCEL_REASON,
-    BOOKING_STATUS.TEMP_LOCKED,
-    cutoff.toISOString(),
-  ]);
-  assert.equal(queries[2].sql, 'COMMIT');
+  assert.deepEqual(fake.events, ['begin', 'commit']);
+  assert.equal(fake.queries.length, 2);
+  assert.match(fake.queries[0].sql, /UPDATE bookings[\s\S]*OUTPUT INSERTED\.id, INSERTED\.code/);
+  assert.match(fake.queries[0].sql, /status = @tempLockedStatus AND hold_expires_at <= @cutoff/);
+  assert.deepEqual(fake.queries[0].inputs, {
+    expiredStatus: BOOKING_STATUS.EXPIRED,
+    cancelReason: DEFAULT_CANCEL_REASON,
+    tempLockedStatus: BOOKING_STATUS.TEMP_LOCKED,
+    cutoff,
+  });
+  assert.match(fake.queries[1].sql, /UPDATE booking_slots[\s\S]*OUTPUT DELETED\.active_slot_key/);
+  assert.match(fake.queries[1].sql, /booking_id IN \(@id0\)/);
+  assert.deepEqual(fake.queries[1].inputs, { id0: 101 });
   assert.equal(res.expiredCount, 1);
   assert.deepEqual(res.expiredCodes, ['VNUA-3001']);
-  assert.equal(res.releasedSlotKeys.length, 2);
+  assert.deepEqual(res.releasedSlotKeys, ['1_2026-12-20_18', '1_2026-12-20_18.5']);
+
+  // Khi không có đơn quá hạn: không chạy query giải phóng booking_slots và vẫn commit bình thường
+  const emptyFake = createFakeSql(() => ({ recordset: [] }));
+  const emptyStore = new SqlServerBookingStore({}, emptyFake.sql);
+  const emptyRes = await releaseExpiredHolds({ store: emptyStore, now: cutoff, logger: silentLogger });
+  assert.deepEqual(emptyFake.events, ['begin', 'commit']);
+  assert.equal(emptyFake.queries.length, 1);
+  assert.equal(emptyRes.expiredCount, 0);
+  assert.deepEqual(emptyRes.expiredCodes, []);
+  assert.deepEqual(emptyRes.releasedSlotKeys, []);
 
   // Kiểm tra ROLLBACK khi câu query lỗi
-  const rollbackQueries = [];
-  const failingPool = {
-    async connect() {
-      return {
-        async query(sql) {
-          rollbackQueries.push(sql.trim());
-          if (sql.includes('WITH expired AS')) {
-            throw new Error('db connection lost');
-          }
-          return { rows: [] };
-        },
-        release() {},
-      };
-    },
-  };
+  const failingFake = createFakeSql((sql) => {
+    if (sql.includes('UPDATE bookings')) {
+      throw new Error('db connection lost');
+    }
+    return { recordset: [] };
+  });
 
-  const failingStore = new PostgresBookingStore(failingPool);
+  const failingStore = new SqlServerBookingStore({}, failingFake.sql);
   await assert.rejects(() => releaseExpiredHolds({ store: failingStore, now: cutoff, logger: silentLogger }), {
     message: 'db connection lost',
   });
-  assert.deepEqual(rollbackQueries.slice(0, 1), ['BEGIN']);
-  assert.equal(rollbackQueries.at(-1), 'ROLLBACK');
+  assert.deepEqual(failingFake.events, ['begin', 'rollback']);
 });

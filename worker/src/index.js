@@ -1,7 +1,6 @@
 import { DEFAULT_CANCEL_REASON, DEFAULT_CRON_INTERVAL_MS } from './constants.js';
 import { releaseExpiredHolds, startReleaseExpiredSlotsWorker } from './releaseExpiredHolds.js';
 import { MemoryBookingStore } from './stores/memoryStore.js';
-import { PostgresBookingStore } from './stores/postgresStore.js';
 import { SqlServerBookingStore } from './stores/sqlServerStore.js';
 
 async function createStore() {
@@ -9,10 +8,10 @@ async function createStore() {
   if (mode === 'memory') {
     return new MemoryBookingStore();
   }
-  if (mode === 'postgres') {
-    return PostgresBookingStore.createFromEnv(process.env.DATABASE_URL);
+  if (mode === 'sqlserver') {
+    return SqlServerBookingStore.createFromEnv(process.env.DATABASE_URL);
   }
-  return SqlServerBookingStore.createFromEnv(process.env.DATABASE_URL);
+  throw new Error(`STORE_MODE không được hỗ trợ: ${mode}. Chỉ hỗ trợ 'sqlserver' hoặc 'memory'.`);
 }
 
 async function main() {
