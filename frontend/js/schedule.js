@@ -1,6 +1,6 @@
 import { byId, api, safe } from './common.js';
 import {
-    fields, states, live, slotState, playDate, hourStep, openHour, closeHour, duration,
+    fields, states, slotState, playDate, hourStep, openHour, closeHour, duration,
     isDuration, dateKey, readDate, today, dayLabel, timeRange, showTime, money, params,
     periods, dayTypes, getState, canBook, slotQuery, initPage, showConflict,
     getSchedule, setSchedule, updateFields, isFree
@@ -19,7 +19,6 @@ let selected = null;
 let start = 0;
 let end = 0;
 
-// Lịch và bảng giá dùng chung cột tên sân.
 function fieldName(field)
 {
     return `<th scope="row">${safe(field.name)}<small>Sân ${field.players} người</small></th>`;
@@ -76,7 +75,6 @@ function showTable(date)
     grid.parentElement.scrollLeft = cell ? cell.offsetLeft - row.cells[0].offsetWidth : 0;
 }
 
-// Tô màu các ô đã chọn và cập nhật tổng tiền.
 function showSelection()
 {
     const minutes = (end - start) * 60;
@@ -228,11 +226,6 @@ function initSchedule()
     byId('refreshGrid').onclick = () => loadSchedule(true);
     byId('prevDay').onclick = () => moveDay(-1);
     byId('nextDay').onclick = () => moveDay(1);
-    if (live.fields)
-    {
-        byId('openPrices').textContent = 'Bảng giá';
-        byId('priceTitle').textContent = 'Bảng giá theo giờ';
-    }
     loadSchedule();
     setInterval(() => {
         if (!document.hidden && !grid.inert) loadSchedule(true);
@@ -259,7 +252,7 @@ async function loadSchedule(keep = false)
     {
         const [result, latest] = await Promise.all([
             getSchedule(date),
-            live.fields && keep ? api('/fields') : null
+            keep ? api('/fields') : null
         ]);
         if (turn !== version) return;
         if (latest)
@@ -296,4 +289,4 @@ async function loadSchedule(keep = false)
     }
 }
 
-initPage(initSchedule, () => loadSchedule(true));
+initPage(initSchedule);

@@ -49,7 +49,7 @@
             <div class="toolbar">
                 <h2>Quản lý sân bóng</h2>
             </div>
-            <p id="fieldScope" class="note" role="status"></p>
+            <p id="fieldScope" class="note" role="status">Thay đổi trạng thái sân được gửi đến máy chủ.</p>
             <div id="fieldList"></div>
         </section>
 
@@ -59,7 +59,7 @@
                     <h2>Bảng giá theo giờ</h2>
                     <select id="rateField" aria-label="Chọn sân sửa giá"></select>
                 </div>
-                <p class="note" id="rateScope">Giá tham khảo chỉ lưu trong tab này.</p>
+                <p class="note" id="rateScope">Đơn giá mỗi giờ theo ngày và khung giờ.</p>
                 <form id="rateForm">
                     <div id="priceInputs"></div>
                     <button class="button">Lưu bảng giá</button>
@@ -68,7 +68,7 @@
             </div>
             <div class="panel">
                 <div class="toolbar">
-                    <h2 id="serviceTitle">Dịch vụ tham khảo trong phiên</h2>
+                    <h2 id="serviceTitle">Danh mục dịch vụ</h2>
                     <button class="outline" id="addService">+ Thêm dịch vụ</button>
                 </div>
                 <p id="serviceStatus" class="note" role="status"></p>
@@ -148,7 +148,6 @@
             </form>
         </dialog>
 
-        <!-- Dịch vụ tham khảo -->
         <dialog id="editor" aria-labelledby="editTitle">
             <form id="editForm" class="stack">
                 <h2 id="editTitle"></h2>

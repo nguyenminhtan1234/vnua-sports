@@ -1,6 +1,6 @@
 import { byId, pages, safe } from './common.js';
 import {
-    fields, live, rateIndex, openHour, closeHour, hourStep, durations, duration, today, dateKey, readDate,
+    fields, previewOnly, rateIndex, openHour, closeHour, hourStep, durations, duration, today, dateKey, readDate,
     dayLabel, showTime, vietnamNow, initDuration, slotQuery, money, initPage
 } from './data.js';
 
@@ -90,7 +90,7 @@ function filterFields(event)
 
 initPage(function initHome()
 {
-    if (live.fields)
+    if (!previewOnly)
     {
         document.querySelector('#fields .intro p').textContent =
             'Chọn sân theo số người và xem giá áp dụng tại giờ bắt đầu.';

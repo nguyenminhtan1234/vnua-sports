@@ -1,9 +1,9 @@
-import { byId, api, currentUser, isManager, page, readSession, saveSession, safe } from './common.js';
+import { byId, api, currentUser, isManager, page, safe } from './common.js';
 import {
-    fields, live, initDuration, initPage, duration, playDate, pad, dateKey, slotQuery,
+    fields, initDuration, initPage, duration, playDate, pad, dateKey, slotQuery,
     money, canBook, timeRange, formatDate, getSchedule, setSchedule, orderStatus,
     isExpired, requestedDuration, params, showConflict, orderApi, startTime,
-    services, bookings, saveBookings, readOrder
+    services
 } from './data.js';
 import { previewBill, billDetails, initServices, serviceItems, orderInfo } from './billing.js';
 
@@ -78,7 +78,6 @@ function previewOrder(order)
     });
 }
 
-// Dùng ô số của trình duyệt để chọn số lượng. Chỉ tính các dịch vụ có số lượng dương.
 function initContact(order)
 {
     const form = byId('contact');
@@ -89,14 +88,9 @@ function initContact(order)
         const input = byId(id);
         if (!input.value) input.value = contact[id] ?? (isManager ? '' : currentUser[id] || '');
     }
-    if (live.services)
-    {
-        form.querySelector('h3').textContent = 'Dịch vụ đi kèm';
-        form.querySelector('h3 + p').textContent = 'Chọn số lượng để cập nhật tiền cọc dự kiến.';
-        const removed = contact.extras.some(item => !services.some(service => service.id === item.serviceId));
-        if (removed) form.querySelector('h3 + p').textContent =
-            'Một số dịch vụ đã ngừng cung cấp và được bỏ khỏi đơn. Vui lòng kiểm tra lại.';
-    }
+    const removed = contact.extras.some(item => !services.some(service => service.id === item.serviceId));
+    if (removed) form.querySelector('h3 + p').textContent =
+        'Một số dịch vụ đã ngừng cung cấp và được bỏ khỏi đơn. Vui lòng kiểm tra lại.';
     initServices(extras, contact.extras, function (items)
     {
         contact.extras = items;
@@ -111,7 +105,7 @@ function initContact(order)
         contact.name = form.querySelector('#name').value.trim();
         contact.phone = form.querySelector('#phone').value;
         contact.email = form.querySelector('#email').value.trim();
-        saveSession(draftKey, contact);
+        sessionStorage.setItem(draftKey, JSON.stringify(contact));
         location.href = 'payment.html' + query;
     };
     document.querySelector('[form="contact"]').disabled = false;
@@ -131,16 +125,19 @@ function orderData(order, method)
     };
 }
 
-function saveReceipt(result)
+function readDraft()
 {
-    // Bản sao chỉ dùng cho danh sách dự phòng khi máy chủ chưa có API danh sách.
     try
     {
-        sessionStorage.removeItem(draftKey);
-        saveBookings([...bookings, readOrder(result)]);
+        const draft = JSON.parse(sessionStorage.getItem(draftKey));
+        if (draft?.userId === currentUser.id && draft.query === query && Array.isArray(draft.extras))
+            return draft;
     }
-    catch { /* Đơn đã được tạo. Vẫn mở phiếu nếu trình duyệt đã đầy bộ nhớ. */ }
-    location.replace('payment.html?code=' + encodeURIComponent(result.code));
+    catch
+    {
+        sessionStorage.removeItem(draftKey);
+    }
+    return { extras: [] };
 }
 
 function backToSchedule()
@@ -191,7 +188,8 @@ async function placeOrder(form, order)
         }
         const result = await api('/bookings', payload);
         if (!result.code || !result.status) throw new Error();
-        saveReceipt(result);
+        sessionStorage.removeItem(draftKey);
+        location.replace('payment.html?code=' + encodeURIComponent(result.code));
     }
     catch (error)
     {
@@ -268,12 +266,6 @@ function initReceipt(code)
     function showReceipt(order)
     {
         current = order;
-        const saved = bookings.find(item => item.code === order.code);
-        if (saved)
-        {
-            Object.assign(saved, order);
-            try { saveBookings(); } catch { /* Phiếu máy chủ vẫn hiển thị bình thường. */ }
-        }
         const expired = isExpired(order);
         const held = order.status === 'TEMP_LOCKED' && !expired;
         const closed = expired || order.status === 'CANCELLED';
@@ -397,8 +389,7 @@ initPage(function initBooking()
 
     const order = { fieldId: field.id, fieldName: field.name, date: dateKey(playDate), hour, minutes: duration };
     query = slotQuery(field.id, playDate, hour, duration);
-    const draft = readSession(draftKey);
-    contact = draft && draft.userId === currentUser?.id && draft.query === query ? draft : { extras: [] };
+    contact = readDraft();
     setLinks();
     if (page === 'booking') initContact(order);
     else initPayment(order);

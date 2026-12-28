@@ -2,26 +2,12 @@
 
 Giao diện sử dụng HTML, CSS và JavaScript thuần. Khi SQL Server đã khởi tạo và backend đã cấu hình, chạy `npm run dev` từ thư mục `backend` rồi mở [trang chủ](http://localhost:3000).
 
-## Cách đọc mã giao diện
+## Cấu trúc
 
-Mỗi trang HTML nạp một file JavaScript bằng `type="module"`. Các file khai báo hàm dùng chung bằng `export`, trang cần hàm nào thì `import` hàm đó. Mở trang qua HTTP để trình duyệt nạp được module. FE không có bước cài gói hoặc build riêng.
-
-| File trong `js/` | Trách nhiệm |
-|---|---|
-| `common.js` | Kết nối API, phiên đăng nhập, đăng ký, phân quyền, thanh điều hướng và các hàm dùng chung |
-| `data.js` | `initPage` nạp dữ liệu theo trang. `getSchedule` đọc lịch. `orderApi` xem hoặc cập nhật một đơn. |
-| `home.js` | Tìm và lọc sân, chọn thời lượng |
-| `schedule.js` | `loadSchedule` làm mới lịch, `selectSlot` chọn giờ liên tục, xem bảng giá |
-| `billing.js` | Dịch vụ, báo giá, hóa đơn và lịch sử thanh toán |
-| `booking.js` | Chi tiết sân → thông tin liên hệ → `placeOrder` gửi đơn → xem phiếu và mô phỏng QR |
-| `orders.js` | Danh sách và chi tiết đơn của hai vai trò, xử lý tại quầy |
-| `admin.js` | Quản lý sân, dịch vụ, bảng giá và `showReport` thống kê theo ngày hoặc tháng |
-
-Tên hàm bắt đầu bằng `init` để khởi tạo, `show` để hiển thị và `load` để nạp dữ liệu. Khi cần lần theo một màn hình, xem thẻ `script` của trang rồi đọc phần gọi `initPage` ở cuối tệp tương ứng. Đăng nhập và đăng ký dùng `initAuth` trong `common.js`.
-
-Từ trang chủ, chọn sân sẽ mở lịch. Giờ tìm kiếm chỉ là gợi ý. Chọn tối thiểu hai ô liên tiếp và bấm **Tiếp theo** để đến chi tiết sân. Mỗi lần gửi đơn, giao diện đọc lại lịch rồi để máy chủ quyết định nếu có tranh chấp.
-
-Giá thuê được tính từng 30 phút và gộp các ô liền nhau có cùng giá. Ví dụ, với giá tham khảo ngày thường, từ 17h30 đến 18h30 gồm 125.000đ và 150.000đ. Thêm một chai nước 10.000đ khi đặt sẽ cho tổng 285.000đ, cọc 85.500đ. Thêm dịch vụ sau khi nhận sân chỉ làm thay đổi số tiền còn phải thu.
+- `index.html` và `pages/` chứa giao diện. CSS dùng chung nằm trong `css/common.css`, các màn hình nạp thêm tệp riêng khi cần.
+- `js/common.js` quản lý phiên và HTTP. `js/data.js` nạp dữ liệu, xử lý ngày giờ và kiểm tra lịch.
+- `js/home.js`, `js/schedule.js` và `js/booking.js` xử lý luồng từ tìm sân đến phiếu đặt. `js/billing.js` hiển thị giá tạm tính và báo giá từ API.
+- `js/orders.js` xử lý phiếu cá nhân và nghiệp vụ tại quầy. `js/admin.js` quản lý danh mục, giá và báo cáo.
 
 ## Chức năng và nguồn dữ liệu
 
@@ -44,7 +30,7 @@ Chi tiết đơn hiển thị các giao dịch thành công từ `payments`, g�
 
 Công suất lấy `capacitySlots` của từng sân và `totalCapacitySlots` của cả kỳ. Mỗi ngày có 32 ô từ 06:00 đến 22:00. Mỗi ô bị bảo trì một phần hay toàn bộ được trừ một lần, trừ khi đã có đơn thuê. Bắt đầu tính từ ô trọn vẹn đầu tiên sau khi tạo sân theo giờ Việt Nam. Đơn chờ xác nhận giữ ô và tính vào dự kiến, chưa tính công suất. Đơn chưa xác nhận và chưa cọc tự hết hạn cuối giờ thuê. Đơn tạm giữ QR, hủy, hết hạn không tính. Đợt bảo trì đang mở tính đến hết kỳ, báo cáo tự tính lại khi mở sân. Các đợt cũ chưa ghi vào `maintenance_windows` không thể suy ra.
 
-Mục Lịch đặt của quản lý tải lại khi chuyển vào mục và mỗi 5 giây khi đang xem. Lịch sân và danh sách đơn của khách tự làm mới sau 30 giây. Trang tạm dừng cập nhật khi tab bị ẩn và tránh ghi đè biểu mẫu đang sửa. Máy chủ kiểm tra trùng lịch khi tạo đơn. Nếu API danh sách chưa có, phiếu trong phiên và sổ quầy dự phòng chỉ tồn tại trong tab. Đăng xuất sẽ xóa dữ liệu cục bộ.
+Mục Lịch đặt của quản lý tải lại khi chuyển vào mục và mỗi 5 giây khi đang xem. Lịch sân và danh sách đơn của khách tự làm mới sau 30 giây. Trang tạm dừng cập nhật khi tab bị ẩn và tránh ghi đè biểu mẫu đang sửa. Máy chủ kiểm tra trùng lịch khi tạo đơn. Các thao tác tại quầy, sửa giá, bảo trì và cập nhật dịch vụ chỉ có hiệu lực khi máy chủ xác nhận. Tab chỉ lưu token và bản nháp đặt sân. Đăng xuất xóa cả hai.
 
 ## Kiểm tra theo vai trò
 
@@ -56,7 +42,7 @@ Chỉ sử dụng dữ liệu thử nghiệm. Khi kết nối SQL Server, thao t
 
 ## Cập nhật danh sách sân
 
-Trang chủ ưu tiên danh mục từ API. Khi mất kết nối, JSON chỉ cung cấp thông tin tham khảo của A1, B1 và C1. Lịch và tạo đơn luôn cần máy chủ. Giá riêng đã lưu được ưu tiên, nếu thiếu bảng giá thì dùng mức mặc định của loại 5, 7 hoặc 11 người.
+Khi lỗi mạng hoặc máy chủ trả lỗi 5xx, chỉ trang chủ đọc `data/fields.json` để hiển thị danh mục tham khảo. Lịch, phiếu đặt, danh sách dịch vụ và thống kê luôn lấy từ API. Bảng giá của từng sân do máy chủ cung cấp.
 
 Để đồng bộ lại bản dự phòng, chạy từ thư mục backend khi API ở cổng 3000 đang hoạt động. Chỉ xuất thông tin công khai và sáu mức giá.
 

@@ -1,17 +1,11 @@
-import {
-    byId, page, root, readSession, saveSession, api, optionalApi, currentUser, sessionReady, showError
-} from './common.js';
+import { byId, page, root, api, sessionReady, showError } from './common.js';
 
-export const fields = [];
-export const bookings = [];
-// Chỉ dùng giá tham khảo khi chưa nhận được bảng giá của sân.
+export let fields = [];
+export let services = [];
+export let bookings = [];
+export let previewOnly = false;
+
 // Ba giá đầu cho ngày thường, ba giá sau cho cuối tuần.
-const referenceRates = {
-    5: [150000, 180000, 220000, 180000, 220000, 260000],
-    7: [200000, 250000, 300000, 250000, 300000, 400000],
-    11: [350000, 400000, 500000, 400000, 500000, 600000]
-};
-
 export function rateIndex(date, hour)
 {
     const weekend = date.getDay() === 0 || date.getDay() === 6;
@@ -27,11 +21,6 @@ export const durations = [60, 90, 120];
 export const states = ['Trống', 'Đã đặt', 'Bảo trì', 'Đang sử dụng', 'Đã qua', 'Tạm giữ', 'Chưa rõ'];
 export const periods = ['06:00 – 16:00', '16:00 – 18:00', '18:00 – 22:00'];
 export const dayTypes = ['Thứ 2 – Thứ 6', 'Thứ 7 – CN'];
-export let services = readSession('vnuaReferenceServices', [
-    { name: 'Nước uống', price: 10000 },
-    { name: 'Áo tập', price: 5000 },
-    { name: 'Thuê bóng', price: 20000 }
-]);
 
 const statusLabels = {
     TEMP_LOCKED: 'Tạm giữ chỗ', PENDING_CONFIRMATION: 'Chờ xác nhận',
@@ -78,7 +67,6 @@ export function showConflict()
     alert('Khung giờ này đã có người đặt hoặc không còn trống. Vui lòng chọn giờ khác.');
 }
 
-// Trang chủ gợi ý ba thời lượng. Trên lịch có thể chọn thêm từng 30 phút.
 export function isDuration(minutes)
 {
     return minutes >= durations[0] && minutes <= (closeHour - openHour) * 60 && minutes % 30 === 0;
@@ -139,7 +127,6 @@ export function money(price)
     return vnd.format(price) + 'đ';
 }
 
-// Truyền lựa chọn trên URL, không đưa dữ liệu cá nhân vào đây.
 export function slotQuery(id, date, hour, minutes)
 {
     return `?field=${id}&date=${dateKey(date)}&hour=${hour}&duration=${minutes}`;
@@ -190,12 +177,6 @@ export function isExpired(order)
         Boolean(order.holdExpiresAt) && Date.parse(order.holdExpiresAt) <= Date.now());
 }
 
-export function saveBookings(rows = bookings)
-{
-    saveSession('vnuaReceipts', { userId: currentUser.id, bookings: rows });
-}
-
-export const live = { fields: false, services: false, orders: false };
 let calendar = { slots: new Map() };
 export const slotState = { free: 0, booked: 1, maintenance: 2, inUse: 3, past: 4, held: 5, unknown: 6 };
 
@@ -238,15 +219,6 @@ export function getState(field, hour)
     return calendar.midnight + hour * 3600000 < minute ? slotState.past : state;
 }
 
-export function readOrder(row)
-{
-    return {
-        ...row, name: row.contactName ?? row.name, phone: row.contactPhone ?? row.phone,
-        date: row.date ?? row.bookingDate, hour: row.hour ?? row.startHour,
-        method: row.paymentMethod ?? row.method
-    };
-}
-
 // Giữ cùng mã cho lần thử lại sau lỗi mạng để tránh thu tiền hai lần.
 const requests = new Map();
 
@@ -272,61 +244,44 @@ export async function orderApi(code, action, body, method)
     const row = await api(path, body, method);
     if (row.code !== code || !row.bill) throw new Error('Phiếu trả về không hợp lệ.');
     requests.delete(path);
-    return readOrder(row);
+    return row;
 }
 
 export async function loadOrders(canApply = () => true)
 {
-    const data = await optionalApi(page === 'admin' ? '/bookings' : '/bookings/my');
-    if (data === null || !canApply()) return false;
+    const data = await api(page === 'admin' ? '/bookings' : '/bookings/my');
+    if (!canApply()) return false;
     if (!Array.isArray(data)) throw new Error('Sai định dạng danh sách đơn');
-    live.orders = true;
-    bookings.splice(0, bookings.length, ...data.map(readOrder));
+    bookings = data;
     return true;
-}
-
-async function getFields()
-{
-    let rows;
-    try { rows = await optionalApi('/fields'); }
-    catch (error)
-    {
-        // Trang chủ có thể xem danh mục khi mất kết nối. Đặt sân vẫn phải đọc lịch chung.
-        if (page !== 'home' || (error.status && error.status < 500)) throw error;
-        rows = null;
-    }
-    live.fields = rows !== null;
-    if (live.fields) return rows;
-
-    const response = await fetch(root + 'data/fields.json', { cache: 'no-store' });
-    if (!response.ok) throw new Error('Không tải được danh sách sân');
-    return response.json();
-}
-
-async function loadServices()
-{
-    const catalog = await optionalApi(page === 'admin' ? '/services?includeInactive=true' : '/services');
-    live.services = catalog !== null;
-    if (live.services) services = catalog;
 }
 
 export async function loadFields()
 {
-    const rows = await getFields();
-    fields.length = 0;
-    const rates = readSession('vnuaReferenceRates', {});
-    const holds = readSession('vnuaMaintenance', {});
-    for (const row of rows)
+    try
     {
-        const maintenance = row.maintenance ?? (row.status !== 'AVAILABLE');
-        const players = row.players ?? Number(row.type.split('v')[0]);
-        fields.push({
-            ...row, players,
-            originalMaintenance: maintenance,
-            maintenance: maintenance || (!live.fields && Boolean(holds[row.id])),
-            rates: (!live.fields && rates[row.id]) || row.rates || [...referenceRates[players]]
-        });
+        fields = await api('/fields');
     }
+    catch (error)
+    {
+        // Chỉ trang chủ được xem bản dự phòng. Lịch và giao dịch luôn cần máy chủ.
+        if (page !== 'home' || (error.status && error.status < 500)) throw error;
+        const response = await fetch(root + 'data/fields.json', { cache: 'no-store' });
+        if (!response.ok) throw error;
+        fields = await response.json();
+        previewOnly = true;
+    }
+    for (const field of fields)
+    {
+        field.players ??= Number(field.type.split('v')[0]);
+        field.maintenance ??= field.status !== 'AVAILABLE';
+    }
+}
+
+async function loadServices()
+{
+    const path = page === 'admin' ? '/services?includeInactive=true' : '/services';
+    services = await api(path);
 }
 
 // Giữ thứ tự sân và lựa chọn hiện tại khi nhận dữ liệu mới.
@@ -336,18 +291,15 @@ export function updateFields(rows)
     for (const field of fields) Object.assign(field, latest.get(field.id));
 }
 
-export async function initPage(init, onExpiry)
+export async function initPage(init)
 {
     if (!await sessionReady) return;
     try
     {
-        const saved = currentUser && readSession('vnuaReceipts');
-        if (saved && saved.userId === currentUser.id && Array.isArray(saved.bookings))
-            bookings.push(...saved.bookings);
         if (page === 'payment' && params.has('code')) return init();
         const tasks = [];
         if (page !== 'my-bookings') tasks.push(loadFields());
-        if (['admin', 'booking', 'payment'].includes(page)) tasks.push(loadServices());
+        if (page === 'admin' || page === 'booking') tasks.push(loadServices());
         if (['admin', 'my-bookings'].includes(page)) tasks.push(loadOrders());
         if (['field-detail', 'booking', 'payment'].includes(page))
         {
@@ -366,15 +318,4 @@ export async function initPage(init, onExpiry)
         return;
     }
     init();
-
-    // Cập nhật các trang đang mở mà không tải lại biểu mẫu đang nhập.
-    if (!onExpiry) return;
-    for (const order of bookings)
-    {
-        if (order.status !== 'TEMP_LOCKED' || !order.holdExpiresAt || isExpired(order)) continue;
-        setTimeout(() => {
-            const current = bookings.find(item => item.code === order.code);
-            if (current && isExpired(current)) onExpiry(current);
-        }, Date.parse(order.holdExpiresAt) - Date.now() + 50);
-    }
 }

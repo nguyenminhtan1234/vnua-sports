@@ -1,18 +1,15 @@
 import { api, safe } from './common.js';
-import { dateKey, dateTime, live, services, money, timeRange, rateIndex, hourStep, isDuration, isExpired } from './data.js';
+import { dateKey, dateTime, services, money, timeRange, rateIndex, hourStep, isDuration, isExpired } from './data.js';
 
-// BE tính lại phần phát sinh theo danh mục lúc lưu. Giữ số lượng đã chọn.
 export function initServices(container, selected, onChange)
 {
     const items = [];
-    for (const [index, service] of services.entries())
+    for (const service of services)
     {
         if (service.isActive === false) continue;
-        const saved = selected.find(item => service.id != null
-            ? item.serviceId === service.id
-            : item.serviceId == null && item.index === index);
+        const saved = selected.find(item => item.serviceId === service.id);
         const { id, name, price } = service;
-        items.push({ index, serviceId: id, name, price, count: Number(saved?.count) || 0 });
+        items.push({ serviceId: id, name, price, count: Number(saved?.count) || 0 });
     }
     container.innerHTML = items.map(item => `
         <label>
@@ -37,19 +34,12 @@ export function initServices(container, selected, onChange)
     container.oninput();
 }
 
-// Không suy ra mã từ vị trí của một dịch vụ tự thêm trong tab.
-const defaultServiceIds = new Map([
-    ['Nước uống', 1], ['Áo tập', 2], ['Thuê bóng', 3]
-]);
-
 export function serviceItems(items)
 {
     const extras = [];
     for (const item of items)
     {
-        let serviceId = item.serviceId;
-        if (serviceId == null && !live.services) serviceId = defaultServiceIds.get(item.name);
-        if (serviceId != null) extras.push({ serviceId, count: item.count });
+        if (item.serviceId != null) extras.push({ serviceId: item.serviceId, count: item.count });
     }
     return extras;
 }
@@ -154,7 +144,7 @@ export function paymentLabel(order)
 
 export function orderInfo(order)
 {
-    const method = order.method === 'QR_TRANSFER' ? 'QR mô phỏng' : 'Tại sân';
+    const method = order.paymentMethod === 'QR_TRANSFER' ? 'QR mô phỏng' : 'Tại sân';
     let html = `<p>${method} · ${paymentLabel(order)}</p>`;
     for (const [label, time] of [['Nhận sân', order.checkedInAt], ['Trả sân', order.checkedOutAt]])
     {

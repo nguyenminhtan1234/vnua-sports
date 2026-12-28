@@ -380,7 +380,7 @@ dialog::backdrop
     }
 }
 
-/* Sổ quầy và báo cáo */
+/* Tra cứu đơn và báo cáo */
 #orderSearch
 {
     width: min(100%, 390px);

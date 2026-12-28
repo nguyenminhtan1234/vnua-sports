@@ -21,7 +21,6 @@ export function addButton(parent, label, action, style = 'outline')
     return button;
 }
 
-// Dùng mã vai trò từ API, chỉ cho phép hai vai trò của giao diện.
 export function getRole(user)
 {
     const role = user?.role?.toUpperCase();
@@ -30,39 +29,10 @@ export function getRole(user)
     return null;
 }
 
-// Bỏ trạng thái bản demo cũ. Không dùng vai trò hoặc đơn do trình duyệt tự tạo.
-for (const key of ['vnuaRole', 'vnuaUser', 'vnuaFields', 'vnuaServices', 'vnuaBookings', 'vnuaContact'])
-{
-    sessionStorage.removeItem(key);
-}
-
-const sessionKeys = [
-    'vnuaToken', 'vnuaDraft', 'vnuaReceipts', 'vnuaReferenceServices',
-    'vnuaReferenceRates', 'vnuaMaintenance'
-];
-
 function clearSession()
 {
-    for (const key of sessionKeys) sessionStorage.removeItem(key);
-}
-
-export function readSession(key, fallback = null)
-{
-    try
-    {
-        return JSON.parse(sessionStorage.getItem(key)) ?? fallback;
-    }
-    catch
-    {
-        // Một mục cũ bị lỗi không được làm hỏng cả trang.
-        sessionStorage.removeItem(key);
-        return fallback;
-    }
-}
-
-export function saveSession(key, value)
-{
-    sessionStorage.setItem(key, JSON.stringify(value));
+    sessionStorage.removeItem('vnuaToken');
+    sessionStorage.removeItem('vnuaDraft');
 }
 
 function logout()
@@ -78,17 +48,6 @@ function loginUrl()
     url.searchParams.set('query', location.search);
     url.hash = 'login';
     return url.href;
-}
-
-// Chỉ dùng dữ liệu trong phiên khi API chưa được triển khai (404).
-export async function optionalApi(path)
-{
-    try { return await api(path); }
-    catch (error)
-    {
-        if (error.status === 404) return null;
-        throw error;
-    }
 }
 
 export async function api(path, body, method = body ? 'POST' : 'GET')
@@ -267,7 +226,6 @@ async function loadUser()
     return true;
 }
 
-// Đăng ký và đăng nhập dùng cùng một biểu mẫu.
 function initAuth()
 {
     const form = byId('account');
