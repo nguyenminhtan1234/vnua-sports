@@ -55,10 +55,15 @@ function createLifecycleMockStore() {
     }
 
     if (norm.startsWith("UPDATE bookings SET status = 'EXPIRED'")) {
+      const updatedRows = [];
       for (const b of bookings) {
-        if (params.includes(b.id)) b.status = 'EXPIRED';
+        if (params.includes(b.id)) {
+          b.status = 'EXPIRED';
+          b.updated_at = new Date();
+          updatedRows.push(b);
+        }
       }
-      return { rows: [] };
+      return { rows: updatedRows };
     }
 
     if (norm.includes('slot_index < @p2')) {
@@ -179,6 +184,13 @@ function createLifecycleMockStore() {
 
     if (norm.includes('FROM bookings b') && norm.includes('WHERE b.code = @p1')) {
       const found = bookings.find((b) => b.code === params[0]);
+      if (!found) return { rows: [] };
+      const f = fields.find((fl) => fl.id === found.field_id);
+      return { rows: [{ ...found, field_name: f?.name ?? null }] };
+    }
+
+    if (norm.includes('FROM bookings b') && norm.includes('WHERE b.id = @p1')) {
+      const found = bookings.find((b) => b.id === params[0]);
       if (!found) return { rows: [] };
       const f = fields.find((fl) => fl.id === found.field_id);
       return { rows: [{ ...found, field_name: f?.name ?? null }] };
@@ -606,5 +618,84 @@ describe('Booking State Machine, ON_SITE Extras & Payment Idempotency', () => {
       headers: { Authorization: `Bearer ${ownerToken}` },
     });
     assert.equal(expiredConfirm.status, 409);
+  });
+
+  it('enforces GET /bookings/:code RBAC, concurrent lazy expiry, and preserves paid bookings', async () => {
+    // 1. Unauthenticated -> 401, unknown code -> 404
+    const unauth = await fetch(`${baseUrl}/bookings/VNUA-UNKNOWN`);
+    assert.equal(unauth.status, 401);
+
+    const missing = await fetch(`${baseUrl}/bookings/VNUA-UNKNOWN`, {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    assert.equal(missing.status, 404);
+
+    // 2. Create QR booking at 18:00, advance past 10m, then fire concurrent GET /bookings/:code
+    const qrRes = await fetch(`${baseUrl}/bookings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customer1Token}` },
+      body: JSON.stringify({
+        fieldId: 1,
+        date: '2026-12-26',
+        hour: 18,
+        minutes: 60,
+        contactName: 'Nguyễn Minh Anh',
+        contactPhone: '0900000000',
+        paymentMethod: 'QR_TRANSFER',
+      }),
+    });
+    assert.equal(qrRes.status, 201);
+    const qr = (await qrRes.json()).data;
+
+    // Customer2 -> 403, OWNER -> 200
+    const cust2Get = await fetch(`${baseUrl}/bookings/${qr.code}`, {
+      headers: { Authorization: `Bearer ${customer2Token}` },
+    });
+    assert.equal(cust2Get.status, 403);
+
+    currentTime = new Date(currentTime.getTime() + 11 * 60 * 1000);
+    const concurrentGets = await Promise.all([
+      fetch(`${baseUrl}/bookings/${qr.code}`, { headers: { Authorization: `Bearer ${customer1Token}` } }),
+      fetch(`${baseUrl}/bookings/${qr.code}`, { headers: { Authorization: `Bearer ${ownerToken}` } }),
+    ]);
+    for (const r of concurrentGets) {
+      assert.equal(r.status, 200);
+      const body = (await r.json()).data;
+      assert.equal(body.status, 'EXPIRED');
+      assert.equal(body.remaining, 0);
+      assert.equal(body.bill.remaining, 0);
+    }
+
+    // 3. PENDING_CONFIRMATION with paid > 0 must NOT expire after play end time
+    const atFieldRes = await fetch(`${baseUrl}/bookings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customer1Token}` },
+      body: JSON.stringify({
+        fieldId: 1,
+        date: '2026-12-26',
+        hour: 20,
+        minutes: 60,
+        contactName: 'Nguyễn Minh Anh',
+        contactPhone: '0900000000',
+        paymentMethod: 'AT_FIELD',
+      }),
+    });
+    assert.equal(atFieldRes.status, 201);
+    const atField = (await atFieldRes.json()).data;
+
+    await fetch(`${baseUrl}/bookings/${atField.code}/deposit`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ownerToken}` },
+      body: JSON.stringify({ paymentMethod: 'AT_FIELD' }),
+    });
+
+    currentTime = new Date('2026-12-27T08:00:00+07:00');
+    const paidGet = await fetch(`${baseUrl}/bookings/${atField.code}`, {
+      headers: { Authorization: `Bearer ${customer1Token}` },
+    });
+    assert.equal(paidGet.status, 200);
+    const paidData = (await paidGet.json()).data;
+    assert.equal(paidData.status, 'PENDING_CONFIRMATION');
+    assert.ok(paidData.paid > 0);
   });
 });

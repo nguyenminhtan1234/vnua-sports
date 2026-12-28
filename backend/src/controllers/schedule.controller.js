@@ -1,4 +1,4 @@
-import { sendError, sendSuccess } from '../utils/apiResponse.js';
+import { sendSuccess } from '../utils/apiResponse.js';
 
 export function createScheduleController(scheduleService) {
   async function getSchedule(req, res, next) {
@@ -11,9 +11,49 @@ export function createScheduleController(scheduleService) {
     }
   }
 
-  function retiredAction(_req, res) {
-    return sendError(res, 410, 'Đã ngừng thao tác lịch mẫu. Dùng /api/bookings để giữ, đặt hoặc hủy sân.');
+  async function lockSlot(req, res, next) {
+    try {
+      const booking = await scheduleService.lockSlot(req.user, req.body || {});
+      return sendSuccess(res, 201, 'Giữ chỗ tạm thời thành công', booking);
+    } catch (err) {
+      return next(err);
+    }
   }
 
-  return { getSchedule, retiredAction };
+  async function bookSlot(req, res, next) {
+    try {
+      const booking = await scheduleService.bookSlot(req.user, req.body || {});
+      return sendSuccess(res, 201, 'Đặt sân thành công', booking);
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  async function unlockSlot(req, res, next) {
+    try {
+      const requestId = req.get('Idempotency-Key') ?? req.body?.requestId;
+      const booking = await scheduleService.unlockSlot(req.user, req.body || {}, requestId);
+      return sendSuccess(res, 200, 'Mở khóa giữ chỗ thành công', booking);
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  async function cancelSlot(req, res, next) {
+    try {
+      const requestId = req.get('Idempotency-Key') ?? req.body?.requestId;
+      const booking = await scheduleService.cancelSlot(req.user, req.body || {}, requestId);
+      return sendSuccess(res, 200, 'Hủy đặt sân thành công', booking);
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  return {
+    getSchedule,
+    lockSlot,
+    bookSlot,
+    unlockSlot,
+    cancelSlot,
+  };
 }

@@ -171,19 +171,150 @@ paths:
     get:
       tags: [Fields]
       deprecated: true
-      summary: Đọc lịch sân bóng theo định dạng cũ
+      summary: Đọc lịch sân bóng theo định dạng cũ (chuyển sang /fields/schedule)
       description: |
-        Lấy lịch SQL chung, gộp từng cặp ô 30 phút thành một giờ. Chỉ hiển thị AVAILABLE khi cả hai ô đều trống.
-        Bốn thao tác ghi lịch mẫu trong /schedule/slots đã ngừng (410). Dùng /bookings cho nghiệp vụ đặt sân.
+        Lấy lịch SQL chung từ `/fields/schedule`, gộp từng cặp ô 30 phút thành một giờ.
+        Chỉ hiển thị `AVAILABLE` khi cả hai ô đều trống. Không trả thông tin cá nhân hay mã đơn.
+        Khuyến nghị dùng `GET /api/fields/schedule` cho giao diện mới.
       parameters:
         - { name: date, in: query, schema: { type: string, format: date } }
-        - { name: courtId, in: query, schema: { type: integer } }
+        - { name: courtId, in: query, schema: { type: integer, minimum: 1 } }
         - { name: sportType, in: query, schema: { type: string } }
+        - { name: players, in: query, schema: { type: integer, enum: [5, 7, 11] } }
       responses:
         '200':
           description: Cùng danh mục và giá thật, trả về courts, timeSlots và summary.
         '400':
           $ref: '#/components/responses/ValidationError'
+
+  /schedule/slots/lock:
+    post:
+      tags: [Bookings]
+      deprecated: true
+      summary: Giữ chỗ tạm thời theo khung giờ cũ (ủy quyền sang POST /api/bookings với QR_TRANSFER)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fieldId: { type: integer }
+                courtId: { type: integer }
+                date: { type: string, format: date }
+                bookingDate: { type: string, format: date }
+                slotId: { type: string, example: slot-17 }
+                startHour: { type: number }
+                minutes: { type: integer }
+                slotIndices: { type: array, items: { type: integer } }
+                contactName: { type: string }
+                contactPhone: { type: string }
+                contactEmail: { type: string, format: email }
+                extras: { type: array, items: { $ref: '#/components/schemas/BookingServiceInput' } }
+      responses:
+        '201': { description: Giữ chỗ tạm thời thành công (TEMP_LOCKED) }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '409': { $ref: '#/components/responses/ConflictError' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /schedule/slots/book:
+    post:
+      tags: [Bookings]
+      deprecated: true
+      summary: Đặt sân theo khung giờ cũ (ủy quyền sang POST /api/bookings)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fieldId: { type: integer }
+                courtId: { type: integer }
+                date: { type: string, format: date }
+                bookingDate: { type: string, format: date }
+                slotId: { type: string, example: slot-17 }
+                startHour: { type: number }
+                minutes: { type: integer }
+                slotIndices: { type: array, items: { type: integer } }
+                contactName: { type: string }
+                contactPhone: { type: string }
+                contactEmail: { type: string, format: email }
+                paymentMethod: { $ref: '#/components/schemas/PaymentMethod' }
+                extras: { type: array, items: { $ref: '#/components/schemas/BookingServiceInput' } }
+      responses:
+        '201': { description: Tạo đơn đặt sân thành công }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '409': { $ref: '#/components/responses/ConflictError' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /schedule/slots/unlock:
+    post:
+      tags: [Bookings]
+      deprecated: true
+      summary: Mở khóa đơn tạm giữ chỗ (ủy quyền sang POST /api/bookings/{code}/cancel cho đơn TEMP_LOCKED)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code: { type: string, example: VNUA-1001 }
+                bookingCode: { type: string, example: VNUA-1001 }
+                reason: { type: string }
+                requestId: { type: string, format: uuid }
+      responses:
+        '200': { description: Mở khóa giữ chỗ thành công }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '409': { $ref: '#/components/responses/ConflictError' }
+
+  /schedule/slots/cancel:
+    post:
+      tags: [Bookings]
+      deprecated: true
+      summary: Hủy đơn đặt sân theo mã đơn (ủy quyền sang POST /api/bookings/{code}/cancel)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code: { type: string, example: VNUA-1001 }
+                bookingCode: { type: string, example: VNUA-1001 }
+                reason: { type: string }
+                requestId: { type: string, format: uuid }
+      responses:
+        '200': { description: Hủy đặt sân thành công }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/UnauthorizedError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '409': { $ref: '#/components/responses/ConflictError' }
 
   /fields/schedule:
     get:
@@ -1713,8 +1844,30 @@ components:
           type: integer
           description: Số tiền thực tế đã thu (VND)
           example: 139500
+        total:
+          type: integer
+          description: Tổng tiền hóa đơn (VND)
+          example: 465000
+        deposit:
+          type: integer
+          description: Tiền cọc yêu cầu 30% (VND)
+          example: 139500
+        remaining:
+          type: integer
+          description: Số tiền còn phải thanh toán (0 nếu đã CANCELLED hoặc EXPIRED)
+          example: 325500
         bill:
           $ref: '#/components/schemas/Bill'
+        checkedInAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Thời điểm nhận sân (check-in)
+        checkedOutAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Thời điểm trả sân (check-out)
         holdExpiresAt:
           type: string
           format: date-time

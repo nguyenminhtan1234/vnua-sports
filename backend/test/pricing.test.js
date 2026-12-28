@@ -313,3 +313,115 @@ describe('Pricing API consistency, snapshot immutability & anti-tampering', () =
     assert.equal(res.status, 404);
   });
 });
+
+describe('Pricing DB-backed Quote, Lazy Services Query & Validation', () => {
+  let server;
+  let baseUrl;
+  let servicesQueryCount = 0;
+  let currentRates = [200000, 250000, 300000, 250000, 300000, 400000];
+  let currentServices = [
+    { id: 1, name: 'Nước uống', price: 10000, isActive: true },
+    { id: 2, name: 'Áo tập', price: 5000, isActive: false },
+  ];
+
+  before(async () => {
+    const dbPricingService = createPricingService({
+      getFieldRates: async (fieldId) => (fieldId === 1 ? [...currentRates] : null),
+      getServices: async () => {
+        servicesQueryCount += 1;
+        return currentServices.map((s) => ({ ...s }));
+      },
+    });
+    const bookingService = createBookingService(createMockTxFactory(), {
+      pricingService: dbPricingService,
+    });
+    const app = createApp({ pricingService: dbPricingService, bookingService });
+
+    await new Promise((resolve) => {
+      server = app.listen(0, '127.0.0.1', () => {
+        const { port } = server.address();
+        baseUrl = `http://127.0.0.1:${port}/api`;
+        resolve();
+      });
+    });
+  });
+
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  it('skips dbo.services query on GET /api/pricing/quote and reflects updated rates', async () => {
+    servicesQueryCount = 0;
+    const res1 = await fetch(`${baseUrl}/pricing/quote?fieldId=1&date=2026-12-22&hour=10&minutes=60`);
+    assert.equal(res1.status, 200);
+    assert.equal((await res1.json()).data.bill.total, 200000);
+    assert.equal(servicesQueryCount, 0);
+
+    currentRates = [240000, 290000, 340000, 290000, 340000, 440000];
+    const res2 = await fetch(`${baseUrl}/pricing/quote?fieldId=1&date=2026-12-22&hour=10&minutes=60`);
+    assert.equal(res2.status, 200);
+    assert.equal((await res2.json()).data.bill.total, 240000);
+    assert.equal(servicesQueryCount, 0);
+  });
+
+  it('ignores client-supplied price/name, returns 409 for inactive service, and 404 for missing service/field', async () => {
+    servicesQueryCount = 0;
+    currentServices[0].price = 15000;
+    const okRes = await fetch(`${baseUrl}/bookings/quote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fieldId: 1,
+        date: '2026-12-22',
+        hour: 10,
+        minutes: 60,
+        extras: [{ serviceId: 1, count: 2, price: 1, name: 'Fake' }],
+      }),
+    });
+    assert.equal(okRes.status, 200);
+    const okBody = await okRes.json();
+    assert.equal(okBody.data.bill.total, 240000 + 30000);
+    assert.equal(okBody.data.bill.deposit, Math.round(270000 * 0.3));
+    assert.equal(servicesQueryCount, 1);
+
+    const inactiveRes = await fetch(`${baseUrl}/bookings/quote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fieldId: 1,
+        date: '2026-12-22',
+        hour: 10,
+        minutes: 60,
+        extras: [{ serviceId: 2, count: 1 }],
+      }),
+    });
+    assert.equal(inactiveRes.status, 409);
+
+    const missingServiceRes = await fetch(`${baseUrl}/bookings/quote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fieldId: 1,
+        date: '2026-12-22',
+        hour: 10,
+        minutes: 60,
+        extras: [{ serviceId: 999, count: 1 }],
+      }),
+    });
+    assert.equal(missingServiceRes.status, 404);
+  });
+
+  it('returns 400 for invalid date, non-30-min step, duration < 60, or out-of-hours window', async () => {
+    const cases = [
+      'fieldId=1&date=2026-02-30&hour=10&minutes=60',
+      'fieldId=1&date=2026-12-22&hour=10.25&minutes=60',
+      'fieldId=1&date=2026-12-22&hour=10&minutes=30',
+      'fieldId=1&date=2026-12-22&hour=5.5&minutes=60',
+      'fieldId=1&date=2026-12-22&hour=21.5&minutes=60',
+    ];
+    for (const qs of cases) {
+      const res = await fetch(`${baseUrl}/pricing/quote?${qs}`);
+      assert.equal(res.status, 400, `Expected 400 for ${qs}`);
+    }
+  });
+});

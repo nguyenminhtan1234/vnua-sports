@@ -410,8 +410,11 @@ export function createBookingService(
         executor,
       });
       return quote.bill;
-    } catch {
-      return { lines: [], added: [], total: 0, deposit: 0, remaining: 0, appliedRates: [] };
+    } catch (err) {
+      if (err instanceof AppError) {
+        throw err;
+      }
+      throw new AppError(500, 'Không thể dựng lại hóa đơn cho đơn đặt sân thiếu snapshot');
     }
   }
 
@@ -599,6 +602,7 @@ export function createBookingService(
       minutes: rawBody.minutes,
       timeSlotIds: rawBody.timeSlotIds,
       extras: rawBody.extras,
+      executor: readDb ? { query: runRead } : null,
     });
   }
 

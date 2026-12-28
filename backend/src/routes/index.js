@@ -100,7 +100,7 @@ export function createApiRouter({
 
   router.use('/auth', createAuthRouter(authService));
   router.use('/bookings', createBookingRouter(bookingService));
-  router.use('/schedule', createScheduleRouter(fieldService));
+  router.use('/schedule', createScheduleRouter(fieldService, bookingService));
   router.use('/pricing', createPricingRouter(pricingService));
   router.use('/fields', createFieldRouter(fieldService));
   router.use('/services', createServiceRouter(serviceService));

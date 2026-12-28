@@ -15,8 +15,8 @@ export const RATE_STEP_VND = 1000;
 export const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * Định nghĩa 6 khung giá chuẩn khớp với `database/01_QLSANBONG.sql` (FieldRates.RateIndex 0..5)
- * và `frontend/js/data.js` (rates[0..5]).
+ * Định nghĩa 6 khung giá chuẩn khớp với `dbo.field_rates` (`rate_index` 0..5) trong
+ * `database/03_vnua_sports_booking.sql` (`vnua_sports`) và `frontend/js/data.js` (`rates[0..5]`).
  */
 export const RATE_BANDS = Object.freeze([
   Object.freeze({ rateIndex: 0, dayGroup: 'WEEKDAY', timeRange: '06:00 – 16:00', tier: 'NORMAL', isGoldenHour: false }),
@@ -44,7 +44,8 @@ export function defaultRatesForType(type) {
 const TEST_RATES = { 1: RATES_BY_TYPE['7v7'], 2: RATES_BY_TYPE['5v5'], 3: RATES_BY_TYPE['11v11'] };
 
 /**
- * Danh mục dịch vụ mặc định khớp với `dbo.Services` trong `database/01_QLSANBONG.sql`.
+ * Danh mục dịch vụ mặc định dùng cho unit test không kết nối SQL Server
+ * và seed ban đầu vào `dbo.services` của `vnua_sports`.
  */
 export const DEFAULT_SERVICES = Object.freeze([
   Object.freeze({ id: 1, name: 'Nước uống', price: 10000 }),
@@ -456,7 +457,8 @@ export function createPricingService({
     } = {}) {
       const targetDate = date || bookingDate;
       const rates = await resolveFieldRates(fieldId, executor);
-      const catalog = await resolveServices(executor);
+      const hasExtras = Array.isArray(extras) ? extras.length > 0 : Boolean(extras);
+      const catalog = hasExtras ? await resolveServices(executor) : [];
       const windowInfo = normalizeSlotWindow({ hour, minutes, timeSlotIds }, { allowShortSlot });
       const bill = calculateBill({
         rates,
@@ -500,7 +502,9 @@ async function readFieldRatesFromDb(fieldId, executor = null) {
     return arr;
   }
 
-  const fieldRes = await exec('SELECT id, type FROM fields WHERE id = @p1', [fieldId]);
+  // Quy ước tương thích `vnua_sports`: nếu sân chưa lưu đủ 6 dòng trong `dbo.field_rates`,
+  // dùng bảng giá mặc định theo loại sân (`5v5`, `7v7`, `11v11`) giống `field.service.js`.
+  const fieldRes = await exec('SELECT id, type FROM dbo.fields WHERE id = @p1', [fieldId]);
   if (!fieldRes.rows || fieldRes.rows.length === 0) {
     return null;
   }

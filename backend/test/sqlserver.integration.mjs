@@ -97,6 +97,24 @@ try {
     assert.equal((await db.query(`SELECT COUNT(*) AS n FROM ${table}`)).rows[0].n, 0, table);
   }
   await db.query('UPDATE services SET unit_price = 10000 WHERE id = @p1', [serviceId]);
+  // Kiểm tra GET /api/pricing/quote và POST /api/bookings/quote đọc trực tiếp DB tạm.
+  const quoteGetRes = await fetch(`${api}/pricing/quote?fieldId=1&date=${date}&hour=10&minutes=60`);
+  assert.equal(quoteGetRes.status, 200);
+  const quoteGetBody = await quoteGetRes.json();
+  assert.equal(quoteGetBody.data.bill.total, 200000);
+  const quotePostRes = await fetch(`${api}/bookings/quote`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fieldId: 1,
+      date,
+      hour: 10,
+      minutes: 60,
+      extras: [{ serviceId, count: 2, price: 1, name: 'Fake' }],
+    }),
+  });
+  assert.equal(quotePostRes.status, 200);
+  assert.equal((await quotePostRes.json()).data.bill.total, 220000);
   console.log('OK Changed service price: no booking, slot or payment before reconfirmation.');
 
   const responses = await Promise.all(Array.from({ length: 10 }, async (_, index) => {
@@ -230,6 +248,43 @@ try {
   assert.equal(water.unit_price, 12000);
   assert.equal(water.is_active, false);
   console.log('OK Repeat seed, three fields, three services, unchanged custom price and status.');
+
+  // Kiểm tra luồng legacy /api/schedule/slots/lock -> GET /api/schedule & /api/fields/schedule -> /unlock
+  const legacyDate = '2030-01-16';
+  const legacyToken = jwt.sign({ sub: customer.id, role: 'CUSTOMER' }, process.env.JWT_SECRET);
+  const lockRes = await fetch(api + '/schedule/slots/lock', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + legacyToken },
+    body: JSON.stringify({
+      courtId: 1,
+      date: legacyDate,
+      slotId: 'slot-19',
+      contactName: 'Legacy User',
+      contactPhone: '0900000001',
+    }),
+  });
+  assert.equal(lockRes.status, 201);
+  const lockedOrder = (await lockRes.json()).data;
+  assert.equal(lockedOrder.status, 'TEMP_LOCKED');
+
+  const legacySched1 = (await (await fetch(`${api}/schedule?date=${legacyDate}&courtId=1`)).json()).data;
+  const matrixSched1 = (await (await fetch(`${api}/fields/schedule?date=${legacyDate}`)).json()).data;
+  assert.equal(legacySched1.courts[0].slots[13].status, 'LOCKED');
+  assert.equal(matrixSched1.fields[0].slots[26].state, 5);
+
+  const unlockRes = await fetch(api + '/schedule/slots/unlock', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + legacyToken },
+    body: JSON.stringify({ code: lockedOrder.code }),
+  });
+  assert.equal(unlockRes.status, 200);
+  assert.equal((await unlockRes.json()).data.status, 'CANCELLED');
+
+  const legacySched2 = (await (await fetch(`${api}/schedule?date=${legacyDate}&courtId=1`)).json()).data;
+  const matrixSched2 = (await (await fetch(`${api}/fields/schedule?date=${legacyDate}`)).json()).data;
+  assert.equal(legacySched2.courts[0].slots[13].status, 'AVAILABLE');
+  assert.equal(matrixSched2.fields[0].slots[26].state, 0);
+  console.log('OK Legacy /schedule/slots lock -> schedule & matrix sync -> unlock.');
 } finally {
   server?.close();
   await pool.close();
