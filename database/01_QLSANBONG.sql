@@ -23,7 +23,7 @@ USE QLSANBONG;
 GO
 
 /* ---------------------------------------------------------------------
-   1. Users - tài khoản (CUSTOMER / STAFF / OWNER)
+   1. Users - tài khoản (CUSTOMER / OWNER)
    --------------------------------------------------------------------- */
 IF OBJECT_ID(N'dbo.Users', N'U') IS NULL
 CREATE TABLE dbo.Users (
@@ -37,7 +37,7 @@ CREATE TABLE dbo.Users (
     UpdatedAt    DATETIME2(3)  NOT NULL CONSTRAINT DF_Users_UpdatedAt DEFAULT SYSUTCDATETIME(),
     CONSTRAINT PK_Users       PRIMARY KEY (Id),
     CONSTRAINT UQ_Users_Email UNIQUE (Email),
-    CONSTRAINT CK_Users_Role  CHECK (Role IN ('CUSTOMER', 'STAFF', 'OWNER'))
+    CONSTRAINT CK_Users_Role  CHECK (Role IN ('CUSTOMER','OWNER'))
 );
 GO
 
