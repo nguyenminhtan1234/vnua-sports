@@ -32,7 +32,7 @@ Trong GitHub Repository → **Settings → Environments → `staging`** (hoặc 
 
 ```bash
 # Trên VPS Staging
-git clone -b staging [https://github.com/nguyenminhtan1234/vnua-sports.git](https://github.com/nguyenminhtan1234/vnua-sports.git) /opt/vnua-sports
+git clone -b staging https://github.com/nguyenminhtan1234/vnua-sports.git /opt/vnua-sports
 cd /opt/vnua-sports
 cp .env.staging.example .env.staging
 # Chỉnh sửa mật khẩu SQL Server 2022, JWT_SECRET và biến môi trường trong .env.staging
