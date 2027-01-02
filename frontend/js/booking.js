@@ -18,7 +18,7 @@ function setText(selector, text)
     }
 }
 
-// Chỉ chuyển sân và thời gian trên URL.
+// Thông tin liên hệ nằm trong bản nháp, URL chỉ chứa sân và thời gian.
 function setLinks()
 {
     const search = slotQuery(field.id, playDate, hour, duration);
@@ -84,7 +84,7 @@ function initContact(order)
     const extras = byId('extras');
     for (const id of ['name', 'phone', 'email'])
     {
-        // Khi lịch tải chậm, giữ nội dung khách đã nhập hoặc trình duyệt đã tự điền.
+        // Giữ thông tin đã nhập trong lúc chờ tải lịch.
         const input = byId(id);
         if (!input.value) input.value = contact[id] ?? (isManager ? '' : currentUser[id] || '');
     }
@@ -169,12 +169,11 @@ async function placeOrder(form, order)
 
     try
     {
-        // Kiểm tra lần cuối trên lịch. Máy chủ vẫn quyết định nếu hai người đặt cùng lúc.
+        // Lịch có thể vừa thay đổi. Máy chủ kiểm tra trùng lần nữa khi tạo đơn.
         setSchedule(await getSchedule(playDate));
         if (!canBook(field, hour, duration)) return backToSchedule();
 
         const payload = orderData(order, form.elements.method.value);
-        // Giá có thể đã đổi từ khi khách mở trang xác nhận.
         const { fieldId, date, hour: start, minutes, extras } = payload;
         if (extras.length !== contact.extras.length)
         {
@@ -194,7 +193,7 @@ async function placeOrder(form, order)
     catch (error)
     {
         if (error.status === 401) return; // api() đã chuyển về đăng nhập.
-        // Giá có thể đổi giữa lúc báo giá và lúc máy chủ khóa sân để tạo đơn.
+        // Giá vẫn có thể đổi sau lần báo giá cuối.
         if (error.status === 409 && error.errors?.code === 'PRICE_CHANGED')
         {
             return showNewPrice(error.errors.bill);

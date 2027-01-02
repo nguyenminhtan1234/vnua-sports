@@ -84,13 +84,13 @@ async function createFieldSqlServerTx() {
 }
 
 function slotState(booking, maintenance, startTime, now) {
-  // Trạng thái đơn quyết định khi nhận/trả sân. Worker có thể chưa dọn ô QR vừa hết hạn.
+  // Kiểm tra hạn giữ chỗ vì worker có thể chưa xử lý đơn QR vừa hết hạn.
   if (booking?.booking_status === 'IN_USE') return SLOT.IN_USE;
   if (startTime + HOUR_STEP * 3600000 <= now) return SLOT.PAST;
   if (booking?.booking_status === 'TEMP_LOCKED') {
     if (!booking.hold_expires_at || new Date(booking.hold_expires_at).getTime() > now) return SLOT.HELD;
   } else if (booking && !['CANCELLED', 'EXPIRED'].includes(booking.booking_status)) {
-    // Giữ phần còn lại của khung đã thuê nếu trả sân sớm, cùng quy tắc với API tạo đơn.
+    // Trả sớm vẫn giữ lịch đến hết giờ thuê.
     return SLOT.BOOKED;
   }
   if (maintenance) return SLOT.MAINTENANCE;
@@ -105,7 +105,7 @@ export function createFieldService(db = { query: defaultQuery }, txFactory = cre
       throw new AppError(400, 'Loại sân chỉ hỗ trợ 5, 7 hoặc 11 người');
     }
 
-    // Giữ cả sân chưa có đơn. Chỉ đọc thông tin cần để hiển thị lịch công khai.
+    // Lịch công khai hiển thị cả sân chưa có đơn.
     const { rows } = await db.query(
       `SELECT f.id, f.name, f.type, f.status, s.slot_index,
               b.status AS booking_status, b.hold_expires_at,

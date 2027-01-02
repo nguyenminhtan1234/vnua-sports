@@ -44,7 +44,7 @@ export function serviceItems(items)
     return extras;
 }
 
-// Mỗi trang có một báo giá đang hiển thị. Bỏ qua phản hồi cũ khi đổi giờ hoặc dịch vụ.
+// Bỏ qua báo giá cũ nếu khách đã đổi giờ hoặc dịch vụ.
 let quoteVersion = 0;
 
 export async function previewBill({ field, date, hour, minutes, extras = [] }, render)
@@ -56,7 +56,7 @@ export async function previewBill({ field, date, hour, minutes, extras = [] }, r
         return;
     }
 
-    // Hiển thị ngay giá dự tính, kể cả khi mới chọn một ô 30 phút.
+    // Một ô 30 phút chỉ có giá tạm tính vì chưa đủ thời lượng đặt tối thiểu.
     const estimate = makeBill(field, date, hour, minutes, extras);
     const pending = isDuration(minutes);
     render(estimate, '', pending);
@@ -104,7 +104,7 @@ function serviceLine(item)
     return { label: item.name + ' × ' + item.count, cost: item.price * item.count };
 }
 
-// Tính từng nửa giờ để một lượt chơi có thể đi qua nhiều mức giá.
+// Tính theo từng ô 30 phút vì một lượt đặt có thể qua nhiều khung giá.
 function makeBill(field, date, start, minutes, extras = [])
 {
     const lines = [];

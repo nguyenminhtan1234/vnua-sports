@@ -1,6 +1,6 @@
 import { DEFAULT_CANCEL_REASON, DEFAULT_CRON_INTERVAL_MS } from './constants.js';
 
-// Store kiểm tra trạng thái trong transaction, tránh hủy đơn vừa được thanh toán hoặc xác nhận.
+// Kiểm tra lại trạng thái khi cập nhật để tránh hủy đơn vừa được xác nhận.
 export async function releaseExpiredHolds({
   store,
   now = new Date(),
@@ -25,9 +25,7 @@ export async function releaseExpiredHolds({
   return result;
 }
 
-/**
- * Khởi chạy vòng lặp worker định kỳ với khóa chống chạy chồng chéo (in-flight guard).
- */
+// Bỏ qua lượt quét nếu lượt trước vẫn đang chạy.
 export function startReleaseExpiredSlotsWorker({
   store,
   intervalMs = DEFAULT_CRON_INTERVAL_MS,
@@ -49,7 +47,6 @@ export function startReleaseExpiredSlotsWorker({
     }
   };
 
-  // Chạy ngay một lượt khi khởi động, sau đó lặp theo chu kỳ
   void tick();
   const timer = setInterval(tick, intervalMs);
   timer.unref?.();

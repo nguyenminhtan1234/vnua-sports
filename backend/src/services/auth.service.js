@@ -60,7 +60,7 @@ export function createAuthService(db = { query: defaultQuery }) {
     const passwordHash = await bcrypt.hash(password, 10);
     const phoneValue = typeof phone === 'string' && phone.trim() ? phone.trim() : null;
 
-    // Luôn gán role = CUSTOMER khi đăng ký công khai, không nhận role từ request
+    // Đăng ký công khai chỉ tạo tài khoản khách, kể cả khi yêu cầu có gửi vai trò.
     const inserted = await db.query(
       `INSERT INTO users (name, email, phone, password_hash, role, created_at, updated_at)
        OUTPUT INSERTED.id, INSERTED.name, INSERTED.email, INSERTED.phone, INSERTED.role

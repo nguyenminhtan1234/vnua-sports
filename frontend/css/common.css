@@ -1,4 +1,4 @@
-/* Màu và kiểu chữ dùng chung cho toàn bộ website */
+/* Màu sắc và kiểu chữ */
 :root
 {
     --field-image: url("../assets/sanbong.png");
@@ -17,7 +17,7 @@
     box-sizing: border-box;
 }
 
-/* Bước đang ẩn phải được ẩn cả khi dùng lớp .button hoặc .stack. */
+/* Ưu tiên hidden khi .button hoặc .stack đặt lại display. */
 [hidden]
 {
     display: none !important;
@@ -94,7 +94,7 @@ button:disabled
     cursor: default;
 }
 
-/* Chọn thời lượng trên trang chủ và trang chi tiết sân */
+/* Chọn thời lượng */
 .duration
 {
     display: flex;
@@ -320,7 +320,7 @@ footer small
     font-size: 12px;
 }
 
-/* Phần đầu trang tìm sân, lịch và quản lý */
+/* Tiêu đề trang */
 .banner,
 .heading
 {
@@ -344,7 +344,7 @@ footer small
     background: currentColor;
 }
 
-/* Bố cục hai cột của các trang thông tin, tài khoản và đặt sân */
+/* Bố cục hai cột */
 .content
 {
     width: min(1130px, 100% - 64px);
@@ -454,7 +454,6 @@ footer small
     max-width: 500px;
 }
 
-/* Dấu sao tự hiện sau tên trường khi ô nhập có thuộc tính required. */
 label:has(> :required) > span::after
 {
     content: " *";
@@ -486,7 +485,7 @@ input::placeholder
     color: var(--muted);
 }
 
-/* Tên, đơn giá và số lượng của từng dịch vụ */
+/* Danh sách dịch vụ */
 .services label
 {
     display: grid;
@@ -505,7 +504,7 @@ input::placeholder
     color: var(--muted);
 }
 
-/* Chi tiết tiền sân và dịch vụ dùng chung trên các phiếu */
+/* Chi tiết hóa đơn */
 .bill > strong
 {
     display: block;
@@ -543,7 +542,7 @@ input::placeholder
     font-weight: 700;
 }
 
-/* Bố cục trên máy tính bảng và điện thoại */
+/* Máy tính bảng và điện thoại */
 @media (max-width: 1120px)
 {
     #toggle

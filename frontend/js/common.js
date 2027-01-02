@@ -1,4 +1,4 @@
-// Mọi trang con đều nằm trong pages/, riêng trang chủ ở thư mục gốc.
+// Trang chủ và các trang trong pages/ dùng đường dẫn tương đối khác nhau.
 export const page = document.body.dataset.page;
 export const root = page === 'home' ? '' : '../';
 export const pages = root + 'pages/';
@@ -79,7 +79,7 @@ export async function api(path, body, method = body ? 'POST' : 'GET')
     return result.data;
 }
 
-// Hiển thị tên và thông tin do người dùng nhập dưới dạng văn bản.
+// Thay thế các ký tự đặc biệt trước khi chèn vào HTML.
 export function safe(value)
 {
     return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
@@ -144,7 +144,6 @@ function showLayout()
 
 function initMenu()
 {
-    // Trên màn hình nhỏ, đưa các liên kết tài khoản vào menu thu gọn.
     const menu = byId('menu');
     const toggle = byId('toggle');
 
@@ -304,7 +303,7 @@ function afterLogin(role)
 export const sessionReady = loadUser();
 if (page === 'auth') initAuth();
 
-// Đọc lại dữ liệu khi quay về trang cũ bằng nút Back.
+// Tránh hiển thị phiên cũ khi trình duyệt khôi phục trang từ bộ nhớ đệm.
 window.addEventListener('pageshow', event => {
     if (event.persisted) location.reload();
 });

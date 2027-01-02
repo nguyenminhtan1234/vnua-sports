@@ -10,9 +10,6 @@ function getJwtSecret() {
   return secret;
 }
 
-/**
- * Xác thực JWT Bearer token và gắn thông tin user vào req.user.
- */
 export function authenticate(req, _res, next) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -40,10 +37,7 @@ export function authenticate(req, _res, next) {
   }
 }
 
-/**
- * Kiểm soát quyền truy cập theo vai trò (RBAC).
- * @param {...string} allowedRoles - Danh sách vai trò được phép (ví dụ: 'OWNER')
- */
+// Chạy sau authenticate để đọc vai trò từ req.user.
 export function authorize(...allowedRoles) {
   return (req, _res, next) => {
     if (!req.user) {

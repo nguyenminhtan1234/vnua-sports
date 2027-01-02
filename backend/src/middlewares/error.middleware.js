@@ -5,7 +5,7 @@ export function notFoundHandler(_req, res) {
 }
 
 export function errorHandler(err, _req, res, _next) {
-  // SQL Server unique constraint violation (2627 = PK/UNIQUE, 2601 = unique index)
+  // SQL Server báo lỗi 2627 khi trùng khóa và 2601 khi trùng chỉ mục duy nhất.
   if (err?.number === 2627 || err?.number === 2601 || err?.code === '23505') {
     return sendError(res, 409, 'Dữ liệu đã tồn tại');
   }

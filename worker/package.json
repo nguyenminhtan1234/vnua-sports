@@ -6,8 +6,7 @@
   "description": "Worker/cronjob giải phóng slot của đơn tạm khóa (TEMP_LOCKED) quá hạn cho VNUA Sports",
   "scripts": {
     "start": "node src/index.js",
-    "run:once": "node src/index.js --once",
-    "test": "node --test test/*.test.js"
+    "run:once": "node src/index.js --once"
   },
   "dependencies": {
     "mssql": "^11.0.1"

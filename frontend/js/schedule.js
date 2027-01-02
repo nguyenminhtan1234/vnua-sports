@@ -13,7 +13,6 @@ const clearButton = byId('clear');
 const nextButton = byId('continue');
 const notice = byId('notice');
 
-// Một lượt đặt chỉ cần lưu sân, giờ bắt đầu và giờ kết thúc.
 let selectedDate = playDate;
 let selected = null;
 let start = 0;
@@ -24,7 +23,6 @@ function fieldName(field)
     return `<th scope="row">${safe(field.name)}<small>Sân ${field.players} người</small></th>`;
 }
 
-// Mỗi ô là 30 phút. Chỉ ô trống mới có nút để chọn.
 function makeSlot(field, hour, state)
 {
     const stateName = states[state];
@@ -43,7 +41,7 @@ function showTable(date)
     selectedDate = date;
     dateInput.value = dateKey(selectedDate);
 
-    // Nếu tìm từ trang chủ, đánh dấu các sân còn trống đủ thời lượng.
+    // Đánh dấu những sân trống suốt khoảng giờ tìm từ trang chủ.
     const searchHour = dateInput.value === params.get('date') ? Number(params.get('hour')) : 0;
     let firstHour = closeHour;
     let html = '';
@@ -68,7 +66,6 @@ function showTable(date)
         ? 'Chọn dấu + viền xanh để đặt nhanh ' + range + '.'
         : 'Không có sân phù hợp trong khoảng ' + range + '. Hãy chọn giờ khác.';
 
-    // Mỗi giờ có hai cột. Cột đầu tiên của bảng là tên sân.
     const hour = searchHour || firstHour;
     const row = grid.rows[1];
     const cell = row.cells[1 + (hour - openHour) / hourStep];
@@ -120,14 +117,14 @@ function selectSlot(event)
     const field = fields.find(item => item.id === Number(button.dataset.field));
     const hour = Number(button.dataset.hour);
 
-    // Đổi sân thì bắt đầu lại. Ô viền xanh lấy sẵn thời lượng từ trang chủ.
+    // Khi đổi sân, chỉ ô khớp tìm kiếm mới chọn sẵn cả khoảng giờ.
     if (field !== selected)
     {
         selected = field;
         start = hour;
         end = hour + (button.closest('.match') ? duration / 60 : hourStep);
     }
-    // Bấm lại ô đã chọn để thu ngắn khoảng chơi.
+    // Bấm lại ô đã chọn để rút ngắn thời lượng.
     else if (hour === start)
     {
         start += hourStep;
@@ -136,7 +133,7 @@ function selectSlot(event)
     {
         end = hour;
     }
-    // Chỉ mở rộng khi toàn bộ khoảng giờ mới còn trống.
+    // Kiểm tra cả các ô nằm giữa hai lần bấm.
     else
     {
         const from = Math.min(start, hour);
@@ -157,7 +154,6 @@ function selectSlot(event)
 
 function initTables()
 {
-    // Ưu tiên sân đã bấm trên trang chủ, vẫn cho phép chọn sân khác.
     const index = fields.findIndex(field => field.id === Number(params.get('field')));
     if (index > 0)
     {
@@ -235,7 +231,7 @@ function initSchedule()
     });
 }
 
-// Chỉ áp dụng phản hồi mới nhất khi người dùng đổi ngày liên tục.
+// Bỏ qua lịch trả về muộn nếu khách đã chuyển ngày.
 let version = 0;
 async function loadSchedule(keep = false)
 {

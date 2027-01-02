@@ -14,10 +14,7 @@ export const RATE_STEP_VND = 1000;
 
 export const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
-/**
- * Định nghĩa 6 khung giá chuẩn khớp với `dbo.field_rates` (`rate_index` 0..5) trong
- * `database/03_vnua_sports_booking.sql` (`vnua_sports`) và `frontend/js/data.js` (`rates[0..5]`).
- */
+// Thứ tự này dùng chung cho field_rates.rate_index và mảng rates trên giao diện.
 export const RATE_BANDS = Object.freeze([
   Object.freeze({ rateIndex: 0, dayGroup: 'WEEKDAY', timeRange: '06:00 – 16:00', tier: 'NORMAL', isGoldenHour: false }),
   Object.freeze({ rateIndex: 1, dayGroup: 'WEEKDAY', timeRange: '16:00 – 18:00', tier: 'GOLDEN', isGoldenHour: true }),
@@ -27,7 +24,7 @@ export const RATE_BANDS = Object.freeze([
   Object.freeze({ rateIndex: 5, dayGroup: 'WEEKEND', timeRange: '18:00 – 22:00', tier: 'GOLDEN', isGoldenHour: true }),
 ]);
 
-// Dùng chung cho danh mục sân, báo giá và tạo đơn khi sân chưa lưu đủ sáu đơn giá.
+// Dùng giá theo loại sân khi chưa có đủ sáu mức giá riêng.
 const RATES_BY_TYPE = {
   '5v5': [150000, 180000, 220000, 180000, 220000, 260000],
   '7v7': [200000, 250000, 300000, 250000, 300000, 400000],
@@ -40,13 +37,10 @@ export function defaultRatesForType(type) {
   return [...rates];
 }
 
-// Dữ liệu cho bộ kiểm thử không kết nối SQL. API thật đọc loại sân từ fields.
+// Bảng giá mặc định theo mã sân.
 const TEST_RATES = { 1: RATES_BY_TYPE['7v7'], 2: RATES_BY_TYPE['5v5'], 3: RATES_BY_TYPE['11v11'] };
 
-/**
- * Danh mục dịch vụ mặc định dùng cho unit test không kết nối SQL Server
- * và seed ban đầu vào `dbo.services` của `vnua_sports`.
- */
+// Danh sách dịch vụ mặc định khi khởi tạo dữ liệu.
 export const DEFAULT_SERVICES = Object.freeze([
   Object.freeze({ id: 1, name: 'Nước uống', price: 10000 }),
   Object.freeze({ id: 2, name: 'Áo tập', price: 5000 }),
@@ -62,9 +56,7 @@ export function formatHour(hour) {
   return `${pad2(Math.floor(totalMinutes / 60))}:${pad2(totalMinutes % 60)}`;
 }
 
-/**
- * Parse chuỗi YYYY-MM-DD độc lập múi giờ server (dùng Date.UTC) để tránh lệch ngày giữa UTC và GMT+7.
- */
+// Tính thứ theo UTC để kết quả không phụ thuộc múi giờ máy chủ.
 export function parsePlayDate(dateStr) {
   const value = String(dateStr || '').trim();
   if (!DATE_REGEX.test(value)) {
@@ -90,9 +82,6 @@ export function parsePlayDate(dateStr) {
   };
 }
 
-/**
- * Kiểm tra cấu hình đủ 6 mức giá hợp lệ (1.000đ <= giá <= 100.000.000đ, bội số 1.000đ).
- */
 export function validateFieldRates(rates) {
   if (!Array.isArray(rates) || rates.length !== 6) {
     throw new AppError(422, 'Cấu hình bảng giá sân phải có đủ 6 mức giá (rateIndex 0..5)');
@@ -117,9 +106,6 @@ export function validateFieldRates(rates) {
   return normalized;
 }
 
-/**
- * Trả về RateIndex (0..5) theo ngày Việt Nam và giờ bắt đầu (6 <= hour < 22).
- */
 export function getRateIndex(dateStr, hour) {
   const { isWeekend } = parsePlayDate(dateStr);
   const numericHour = Number(hour);
@@ -132,9 +118,6 @@ export function getRateIndex(dateStr, hour) {
   return numericHour < 18 ? offset + 1 : offset + 2;
 }
 
-/**
- * Trả về đầy đủ metadata của mức giá áp dụng tại (date, hour).
- */
 export function getRateMeta(dateStr, hour, rates) {
   const validatedRates = validateFieldRates(rates);
   const rateIndex = getRateIndex(dateStr, hour);
@@ -146,9 +129,7 @@ export function getRateMeta(dateStr, hour, rates) {
   };
 }
 
-/**
- * Chuẩn hóa khung giờ đặt từ { hour, minutes } hoặc { timeSlotIds }.
- */
+// Có thể truyền giờ và thời lượng hoặc danh sách mã ô giờ.
 export function normalizeSlotWindow({ hour, minutes, timeSlotIds }, { allowShortSlot = false } = {}) {
   let startHour;
   let durationMinutes;
@@ -208,11 +189,7 @@ export function normalizeSlotWindow({ hour, minutes, timeSlotIds }, { allowShort
   return { startHour, minutes: durationMinutes, endHour, slotIndices };
 }
 
-/**
- * Chuẩn hóa danh sách dịch vụ đi kèm. Tuyệt đối KHÔNG tin giá/tên do client gửi lên.
- * Gộp các phần tử trùng serviceId TRƯỚC khi kiểm tra tổng số lượng nằm trong 1..99
- * (đảm bảo khớp ràng buộc CK_booking_extras_quantity).
- */
+// Lấy tên và giá từ danh mục. Các dòng trùng serviceId cộng lại không được quá 99.
 export function resolveExtras(extrasInput, servicesCatalog, { allowZero = false } = {}) {
   if (!Array.isArray(extrasInput) || extrasInput.length === 0) {
     return [];
@@ -274,9 +251,7 @@ export function resolveExtras(extrasInput, servicesCatalog, { allowZero = false 
   });
 }
 
-/**
- * Tách các đoạn giá sân (khớp cấu trúc dbo.booking_lines) để tái sử dụng cho calculateBill và tạo đơn.
- */
+// Các ô liên tiếp cùng mức giá được gộp thành một dòng tiền sân.
 export function buildFieldLineSegments({
   rates,
   date,
@@ -341,7 +316,7 @@ export function buildFieldLineSegments({
   };
 }
 
-// Báo giá và tạo đơn dùng chung phép tính. Khi tạo đơn còn cần các dòng để lưu vào SQL.
+// Báo giá và tạo đơn dùng chung cách tính để số tiền trên phiếu khớp với báo giá.
 export function buildBookingBill({
   rates,
   date,
@@ -375,9 +350,6 @@ export function calculateBill(input) {
   return buildBookingBill(input).bill;
 }
 
-/**
- * Tạo service tính giá có thể inject nguồn dữ liệu bảng giá/dịch vụ từ DB hoặc in-memory.
- */
 export function createPricingService({
   fieldRatesMap = TEST_RATES,
   servicesCatalog = DEFAULT_SERVICES,
@@ -502,8 +474,7 @@ async function readFieldRatesFromDb(fieldId, executor = null) {
     return arr;
   }
 
-  // Quy ước tương thích `vnua_sports`: nếu sân chưa lưu đủ 6 dòng trong `dbo.field_rates`,
-  // dùng bảng giá mặc định theo loại sân (`5v5`, `7v7`, `11v11`) giống `field.service.js`.
+  // Thiếu một mức giá thì dùng trọn bộ giá mặc định của loại sân.
   const fieldRes = await exec('SELECT id, type FROM dbo.fields WHERE id = @p1', [fieldId]);
   if (!fieldRes.rows || fieldRes.rows.length === 0) {
     return null;
@@ -512,10 +483,7 @@ async function readFieldRatesFromDb(fieldId, executor = null) {
   return defaultRatesForType(fieldRes.rows[0].type);
 }
 
-/**
- * Đọc toàn bộ dịch vụ từ dbo.services (kể cả is_active = 0) để resolveExtras phân biệt
- * chính xác dịch vụ không tồn tại (404) vs ngừng cung cấp (409).
- */
+// Đọc cả dịch vụ đã ngừng bán (409) để phân biệt với mã không tồn tại (404).
 async function readServicesFromDb(executor = null) {
   const exec = (text, params) =>
     typeof executor?.query === 'function' ? executor.query(text, params) : defaultQuery(text, params, executor);

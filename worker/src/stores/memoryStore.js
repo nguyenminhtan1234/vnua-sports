@@ -1,9 +1,6 @@
 import { BOOKING_STATUS, buildSlotKey } from '../constants.js';
 
-/**
- * In-memory transactional store mô phỏng đúng schema & ràng buộc UNIQUE `active_slot_key`
- * của SQL Server 2022 (`bookings` + `booking_slots`) dùng cho unit/integration tests.
- */
+// Lưu trạng thái giữ sân trong bộ nhớ theo activeSlotKey.
 export class MemoryBookingStore {
   constructor() {
     this.nextBookingId = 1;
@@ -12,10 +9,7 @@ export class MemoryBookingStore {
     this.slots = [];
   }
 
-  /**
-   * Đặt trước danh sách slot 30 phút. Ném lỗi `ConflictError` (statusCode=409)
-   * nếu bất kỳ slot nào đang bị giữ bởi một `activeSlotKey` chưa giải phóng.
-   */
+  // Từ chối cả lượt đặt nếu có ít nhất một ô bị trùng.
   createBooking({
     code,
     fieldId,
@@ -91,11 +85,8 @@ export class MemoryBookingStore {
     return !this.slots.some((s) => s.activeSlotKey === key);
   }
 
-  /**
-   * Thực thi giống transaction SQL Server nguyên tử ở SqlServerBookingStore:
-   * chỉ khóa/chuyển sang EXPIRED các đơn vẫn đang là TEMP_LOCKED và holdExpiresAt < cutoff,
-   * sau đó giải phóng đúng các slot thuộc các đơn vừa chuyển trạng thái.
-   */
+  // Bản này chỉ xử lý đơn TEMP_LOCKED có hạn giữ chỗ trước mốc quét.
+  // SQL Server tính cả thời điểm đúng hạn và xử lý thêm đơn chờ xác nhận chưa cọc khi hết giờ thuê.
   async releaseExpiredTempLocked(cutoff, cancelReason, { beforeAtomicUpdate } = {}) {
     const candidateIds = [];
     for (const booking of this.bookings.values()) {
@@ -108,7 +99,7 @@ export class MemoryBookingStore {
       }
     }
 
-    // Hook cho test mô phỏng race condition (vd thanh toán QR hoàn tất ngay trước UPDATE nguyên tử)
+    // Mô phỏng khách trả tiền giữa lúc tìm đơn quá hạn và lúc cập nhật.
     if (typeof beforeAtomicUpdate === 'function') {
       await beforeAtomicUpdate(candidateIds);
     }

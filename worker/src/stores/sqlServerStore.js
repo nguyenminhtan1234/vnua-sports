@@ -40,10 +40,8 @@ function parseSqlServerUrl(url) {
   return config;
 }
 
-/**
- * Store SQL Server thực thi nguyên tử trong 1 transaction:
- * hết thời gian giữ QR hoặc hết giờ thuê mà chưa được xác nhận và chưa nhận tiền.
- */
+// Cập nhật trạng thái đơn và đặt active_slot_key về NULL trong cùng giao dịch.
+// Áp dụng cho đơn QR hết hạn hoặc đơn chờ xác nhận chưa cọc đã hết giờ thuê.
 export class SqlServerBookingStore {
   constructor(pool, sql) {
     this.pool = pool;

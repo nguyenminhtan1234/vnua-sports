@@ -20,10 +20,7 @@ function normalizeKey(key) {
     .replace(/[^a-z0-9]/g, '');
 }
 
-/**
- * Quét đệ quy payload để phát hiện trường dữ liệu thẻ/OTP nhạy cảm.
- * Không ghi log và không trả về giá trị gốc.
- */
+// Chỉ kiểm tra tên trường, tránh ghi log hoặc trả lại dữ liệu thẻ và OTP.
 export function hasSensitivePaymentField(value, seen = new WeakSet()) {
   if (value === null || typeof value !== 'object') {
     return false;
@@ -55,9 +52,6 @@ export function hasSensitivePaymentField(value, seen = new WeakSet()) {
   return false;
 }
 
-/**
- * Middleware chặn mọi request chứa trường thẻ/mã xác thực nhạy cảm.
- */
 export function rejectSensitivePaymentFields(req, _res, next) {
   if (req.body && hasSensitivePaymentField(req.body)) {
     return next(

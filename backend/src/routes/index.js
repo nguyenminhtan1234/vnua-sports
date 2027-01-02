@@ -106,7 +106,6 @@ export function createApiRouter({
   router.use('/services', createServiceRouter(serviceService));
   router.use('/owner', createStatsRouter(statsService));
 
-  // Tuyến quản trị chủ sân: chỉ OWNER
   router.get('/owner/access-check', authenticate, authorize('OWNER'), (req, res) => {
     return sendSuccess(res, 200, 'Truy cập quyền chủ sân hợp lệ', { role: req.user.role });
   });

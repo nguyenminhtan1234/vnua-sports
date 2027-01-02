@@ -4,12 +4,12 @@ import { pricingService as defaultPricingService } from './pricing.service.js';
 import { isPendingExpired } from '../utils/bookingTime.js';
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
-const SLOTS_PER_DAY = 32; // 06:00 - 22:00 (16h * 2 slots/h)
+const SLOTS_PER_DAY = 32; // Mỗi ô 30 phút, từ 06:00 đến 22:00.
 
 const DAY_MS = 86400000;
 const SLOT_MS = 1800000;
 
-// Đánh số liên tục các ô 06:00–22:00 của cả kỳ. Bỏ qua thời gian ngoài giờ.
+// Đánh số ô liên tục trong kỳ, bỏ qua giờ đóng cửa.
 function slotBoundary(time, start, round) {
   const elapsed = time - start;
   const day = Math.floor(elapsed / DAY_MS);
@@ -32,7 +32,7 @@ function formatDateYmd(date) {
 }
 
 function parseAndValidateRange(fromParam, toParam) {
-  // Chọn ngày mặc định theo giờ Việt Nam, kể cả trước 07:00.
+  // Ngày ở Việt Nam có thể đã sang hôm sau so với UTC.
   const today = new Date(Date.now() + 7 * 60 * 60 * 1000);
   const defaultTo = formatDateYmd(today);
   const sevenDaysAgo = new Date(today.getTime() - 6 * 24 * 60 * 60 * 1000);
@@ -112,8 +112,8 @@ export function createStatsService({
     const bookingsRes = await db.query(bookingsSql, bookingsParams);
     const bookings = bookingsRes.rows || [];
 
-    // occurred_at lưu UTC. Lấy từ 00:00 ngày đầu đến trước 00:00 ngày kế tiếp (giờ Việt Nam).
-    // Tiền cọc và hoàn có thể phát sinh ngoài kỳ chơi, kể cả khi đơn đã hủy.
+    // Đổi hai mốc nửa đêm ở Việt Nam sang UTC để lọc theo occurred_at.
+    // Ngày thu cọc hoặc hoàn tiền có thể khác ngày chơi.
     const start = new Date(`${from}T00:00:00+07:00`);
     const end = new Date(`${to}T00:00:00+07:00`);
     end.setUTCDate(end.getUTCDate() + 1);
@@ -163,7 +163,7 @@ export function createStatsService({
         tempLockedBookings: 0,
         cancelledBookings: 0,
         slotsBooked: 0,
-        revenue: 0, // Giữ tên cũ cho các phiên bản FE trước.
+        revenue: 0, // Giữ tên cũ để tương thích với giao diện trước đây.
         projectedRevenue: 0,
         outstandingAmount: 0,
         deposits: 0,

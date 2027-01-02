@@ -57,7 +57,7 @@ function requireBookingCode(body = {}) {
   return code;
 }
 
-// Adapter tương thích màn hình cũ dùng ô 60 phút. Mọi thao tác ghi đều đi qua booking.service.js.
+// Màn hình cũ dùng ô 60 phút. Các thao tác ghi vẫn qua dịch vụ đặt sân.
 export function createScheduleService(fields = defaultFields, bookings = defaultBookings) {
   async function getSchedule({ date, courtId, sportType, players } = {}) {
     let parsedCourtId = null;
@@ -100,7 +100,7 @@ export function createScheduleService(fields = defaultFields, bookings = default
         const slots = timeSlots.map((time, i) => {
           const pair = field.slots.slice(i * 2, i * 2 + 2);
           const states = pair.map((s) => s.state);
-          // 0: FREE, 1: BOOKED, 3: IN_USE -> BOOKED; 2 (MAINTENANCE), 4 (PAST), 5 (HELD) -> LOCKED
+          // Cả hai nửa giờ phải trống. Nếu một nửa đã đặt hoặc đang chơi, cả giờ được coi là đã đặt.
           const status = states.every((state) => state === 0)
             ? 'AVAILABLE'
             : states.some((state) => state === 1 || state === 3)

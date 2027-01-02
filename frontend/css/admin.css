@@ -1,4 +1,4 @@
-/* Lịch cá nhân và quản lý dùng chung bố cục danh sách */
+/* Danh sách đơn dùng chung cho khách và quản lý */
 .workspace
 {
     margin: 0 auto;
@@ -196,7 +196,7 @@
     background: #fff0ec;
 }
 
-/* Chi tiết đơn và biểu mẫu thêm, sửa */
+/* Chi tiết đơn và biểu mẫu */
 dialog
 {
     width: min(500px, 94%);
@@ -242,7 +242,6 @@ dialog::backdrop
     margin-top: 5px;
 }
 
-/* Viền đậm và nền xanh nhạt giúp nhận biết ô nhập tiền trên nền trắng. */
 #priceInputs input,
 #editForm input[name="price"]
 {
@@ -279,7 +278,7 @@ dialog::backdrop
     color: var(--green);
 }
 
-/* Tình trạng trong ngày và số lượt đặt */
+/* Tình trạng sân trong ngày */
 #fieldStatus
 {
     grid-template-columns: repeat(4, minmax(0, 1fr));

@@ -5,7 +5,7 @@
     overflow-wrap: anywhere;
 }
 
-/* Lựa chọn phương thức thanh toán */
+/* Phương thức thanh toán */
 #method,
 #method .choice
 {
@@ -73,7 +73,7 @@
     font-size: 20px;
 }
 
-/* Mã phiếu sau khi đặt sân */
+/* Phiếu đặt sân */
 .ticket
 {
     font-size: clamp(24px, 4vw, 36px);

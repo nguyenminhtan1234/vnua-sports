@@ -27,7 +27,7 @@ function initSearch()
     initDuration(showFields);
 }
 
-// Giờ tìm kiếm là gợi ý. Người dùng xác nhận khung giờ trên lịch trước khi xem chi tiết.
+// Giờ tìm kiếm chỉ là gợi ý. Khách chọn lại trên lịch trước khi đặt.
 function fieldCard(field, date, hour)
 {
     const url = pages + 'schedule.html' + slotQuery(field.id, date, hour, duration);
@@ -53,7 +53,6 @@ function showFields()
 {
     if (!dateInput.value || !dateInput.validity.valid) dateInput.value = dateInput.min;
 
-    // Không gợi ý khoảng chơi kéo dài quá giờ đóng cửa.
     const latest = closeHour - duration / 60;
     const now = vietnamNow();
     const first = Math.max(openHour, Math.ceil((now.getHours() * 60 + now.getMinutes()) / 30) / 2);

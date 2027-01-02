@@ -21,8 +21,6 @@ info:
 servers:
   - url: http://localhost:3000/api
     description: Local Development Server
-  - url: https://api-staging.vnuasports.vn/api
-    description: Staging Server
 
 tags:
   - name: Health
@@ -45,10 +43,14 @@ paths:
     get:
       tags: [Health]
       summary: Kiểm tra trạng thái API
+      description: |
+        API trả HTTP 200 ngay cả khi mất kết nối với SQL Server hoặc Redis.
+        Nếu có dịch vụ báo `down`, `data.status` là `degraded`. Dịch vụ chưa cấu hình
+        có trạng thái `not_configured` và không làm API chuyển sang `degraded`.
       operationId: getHealth
       responses:
         '200':
-          description: Hệ thống hoạt động bình thường
+          description: Kết quả kiểm tra API và các kết nối
           content:
             application/json:
               schema:
@@ -58,7 +60,12 @@ paths:
                     properties:
                       data:
                         type: object
+                        required: [status, service, timestamp, checks]
                         properties:
+                          status:
+                            type: string
+                            enum: [ok, degraded]
+                            example: ok
                           service:
                             type: string
                             example: vnua-sports-backend
@@ -66,6 +73,18 @@ paths:
                             type: string
                             format: date-time
                             example: '2026-12-17T07:30:00.000Z'
+                          checks:
+                            type: object
+                            required: [api, database, redis]
+                            properties:
+                              api:
+                                type: string
+                                enum: [up]
+                              database:
+                                $ref: '#/components/schemas/ConnectionStatus'
+                              redis:
+                                $ref: '#/components/schemas/ConnectionStatus'
+                            example: { api: up, database: up, redis: not_configured }
 
   /auth/register:
     post:
@@ -170,6 +189,7 @@ paths:
   /schedule:
     get:
       tags: [Fields]
+      operationId: getLegacySchedule
       deprecated: true
       summary: Đọc lịch sân bóng theo định dạng cũ (chuyển sang /fields/schedule)
       description: |
@@ -190,6 +210,7 @@ paths:
   /schedule/slots/lock:
     post:
       tags: [Bookings]
+      operationId: lockLegacySlot
       deprecated: true
       summary: Giữ chỗ tạm thời theo khung giờ cũ (ủy quyền sang POST /api/bookings với QR_TRANSFER)
       security:
@@ -224,6 +245,7 @@ paths:
   /schedule/slots/book:
     post:
       tags: [Bookings]
+      operationId: bookLegacySlot
       deprecated: true
       summary: Đặt sân theo khung giờ cũ (ủy quyền sang POST /api/bookings)
       security:
@@ -259,6 +281,7 @@ paths:
   /schedule/slots/unlock:
     post:
       tags: [Bookings]
+      operationId: unlockLegacySlot
       deprecated: true
       summary: Mở khóa đơn tạm giữ chỗ (ủy quyền sang POST /api/bookings/{code}/cancel cho đơn TEMP_LOCKED)
       security:
@@ -289,6 +312,7 @@ paths:
   /schedule/slots/cancel:
     post:
       tags: [Bookings]
+      operationId: cancelLegacySlot
       deprecated: true
       summary: Hủy đơn đặt sân theo mã đơn (ủy quyền sang POST /api/bookings/{code}/cancel)
       security:
@@ -631,9 +655,13 @@ paths:
         Tạo đơn đặt sân cho khách hàng hoặc đặt tại quầy bởi quản lý.
         - Kiểm tra giờ bắt đầu chưa qua theo giờ Việt Nam, kể cả khi dùng timeSlotIds (`06:00 - 22:00`, `minutes >= 60`, bội số `30`).
         - Nếu chọn `AT_FIELD` (`Tại sân`): tạo đơn ở trạng thái `PENDING_CONFIRMATION`, `paid = 0`. Tự hết hạn khi hết giờ thuê nếu chưa xác nhận và chưa nhận tiền.
-        - Nếu chọn `QR_TRANSFER` (`QR`): tạo đơn ở trạng thái tạm khóa `TEMP_LOCKED` với `holdExpiresAt = now + 10 phút` để giữ slot chờ thanh toán QR; sau khi gọi `/bookings/{code}/simulate-qr` (hoặc callback thanh toán) chuyển thành `CONFIRMED`. Nếu quá `holdExpiresAt` chưa thanh toán, worker/cronjob tự động chuyển đơn sang `EXPIRED` và mở lại slot.
+        - Với `QR_TRANSFER`, hệ thống giữ sân 10 phút ở trạng thái `TEMP_LOCKED`.
+          Quản lý có thể xác nhận cọc qua `/bookings/{code}/confirm-qr`.
+          Khi được phép mô phỏng, khách đặt sân hoặc quản lý có thể dùng `/bookings/{code}/simulate-qr`.
+          Cả hai thao tác đều chuyển đơn sang `CONFIRMED` khi thành công.
+          Nếu đến `holdExpiresAt` mà chưa xác nhận cọc, đơn hết hạn và sân được mở lại.
         - FE gửi `expectedBill` theo số tiền khách đã xác nhận. Nếu tổng hoặc cọc khác với số tiền máy chủ tính trong giao dịch, trả `409` với `errors.code = PRICE_CHANGED` và hóa đơn mới ở `errors.bill`. Không tạo đơn hoặc giữ chỗ cho đến khi khách xác nhận lại.
-        - Nếu bất kỳ slot 30 phút nào trong khoảng đặt đã có người giữ hoặc sân đang bảo trì, server phải trả về `409 Conflict` (tương thích kiểm thử tải `tests/concurrency-k6/booking-conflict.js`).
+        - Nếu bất kỳ ô 30 phút nào trong khoảng đặt đã có người giữ hoặc sân đang bảo trì, máy chủ trả về `409 Conflict`.
       operationId: createBooking
       security:
         - bearerAuth: []
@@ -822,19 +850,25 @@ paths:
         '404':
           $ref: '#/components/responses/NotFoundError'
 
-  /bookings/{code}/simulate-qr:
+  /bookings/{code}/confirm-qr:
     post:
-      tags: [Bookings]
-      summary: Mô phỏng xác nhận đặt cọc qua QR
-      description: Chuyển trạng thái đơn sang `CONFIRMED`, ghi nhận `paid = bill.deposit` (30% tổng tiền ban đầu).
-      operationId: simulateQrDeposit
+      tags: [Owner Operations]
+      summary: Quản lý xác nhận tiền cọc QR
+      description: |
+        Chỉ tài khoản `OWNER` được xác nhận đơn `TEMP_LOCKED` còn hạn giữ chỗ.
+        Hệ thống ghi nhận đủ tiền cọc, chuyển đơn sang `CONFIRMED` và xóa mốc `holdExpiresAt`.
+        Nếu đơn hết hạn hoặc ở trạng thái không phù hợp, API trả HTTP 409.
+      operationId: confirmQrPayment
       security:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/BookingCodePath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/QrDeposit'
       responses:
         '200':
-          description: Đặt cọc QR thành công
+          description: Phiếu đặt sân sau khi xác nhận cọc QR
           content:
             application/json:
               schema:
@@ -844,6 +878,48 @@ paths:
                     properties:
                       data:
                         $ref: '#/components/schemas/Booking'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /bookings/{code}/simulate-qr:
+    post:
+      tags: [Bookings]
+      summary: Mô phỏng xác nhận đặt cọc qua QR
+      description: |
+        Khách đặt sân hoặc quản lý có thể mô phỏng cọc cho đơn `TEMP_LOCKED` còn hạn.
+        Thao tác này ghi giao dịch vào cơ sở dữ liệu và chuyển đơn sang `CONFIRMED`,
+        không chuyển tiền thật. Ở chế độ production, API trả HTTP 403 nếu chưa bật
+        `ENABLE_QR_SIMULATION=true`.
+      operationId: simulateQrDeposit
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingCodePath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/QrDeposit'
+      responses:
+        '200':
+          description: Mô phỏng đặt cọc QR thành công
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Booking'
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
@@ -858,14 +934,19 @@ paths:
       tags: [Bookings]
       summary: Hủy lịch đặt sân
       description: |
-        - Chuyển trạng thái đơn sang `CANCELLED` và giải phóng khung giờ trên lịch.
-        - **Khách hàng:** chỉ được hủy trước giờ bắt đầu chơi khi đơn chưa nhận sân (`IN_USE`), chưa chờ thanh toán (`PENDING_PAYMENT`) và chưa hoàn thành (`COMPLETED`).
-        - **Quản lý:** có thể hủy đơn chưa nhận sân và chưa thanh toán đủ.
+        Chỉ có thể hủy đơn còn hiệu lực ở trạng thái `TEMP_LOCKED`, `PENDING_CONFIRMATION` hoặc `CONFIRMED`.
+        Khi hủy thành công, hệ thống chuyển đơn sang `CANCELLED` và giải phóng khung giờ.
+
+        - Khách hàng chỉ được hủy đơn của mình trước giờ chơi và khi chưa trả tiền (`paid = 0`).
+          Nếu đã cọc, khách cần liên hệ quản lý. Yêu cầu tự hủy khi đã cọc hoặc đã đến giờ chơi trả HTTP 409.
+        - Quản lý có thể hủy đơn chưa thanh toán đủ. Nếu đã thu tiền, hệ thống ghi nhận
+          khoản hoàn `REFUND` cho toàn bộ số tiền đã thu và đưa `paid` về 0.
       operationId: cancelBooking
       security:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/BookingCodePath'
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: false
         content:
@@ -875,7 +956,13 @@ paths:
               properties:
                 reason:
                   type: string
+                  maxLength: 500
                   example: Khách thay đổi kế hoạch
+                requestId:
+                  type: string
+                  format: uuid
+                paymentMethod:
+                  $ref: '#/components/schemas/PaymentMethod'
       responses:
         '200':
           description: Hủy lịch thành công
@@ -888,6 +975,8 @@ paths:
                     properties:
                       data:
                         $ref: '#/components/schemas/Booking'
+        '400':
+          $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
@@ -901,7 +990,9 @@ paths:
     patch:
       tags: [Owner Operations]
       summary: Xác nhận lịch đặt (Quản lý)
-      description: Chuyển trạng thái từ `PENDING_CONFIRMATION` sang `CONFIRMED`.
+      description: |
+        Quản lý xác nhận lịch trước khi hết giờ thuê. Đơn chuyển từ `PENDING_CONFIRMATION`
+        sang `CONFIRMED` và giữ nguyên số tiền đã thu. Việc thu cọc tại sân là thao tác riêng.
       operationId: confirmBooking
       security:
         - bearerAuth: []
@@ -932,7 +1023,9 @@ paths:
     patch:
       tags: [Owner Operations]
       summary: Ghi nhận đã thu tiền cọc tại sân (Quản lý)
-      description: Cập nhật `paid = bill.deposit` (30% tổng tiền ban đầu).
+      description: |
+        Thu phần cọc còn thiếu trước khi hết giờ thuê cho đơn `PENDING_CONFIRMATION`
+        hoặc `CONFIRMED`. Sau khi thu, `paid = bill.deposit` và trạng thái đơn giữ nguyên.
       operationId: collectDeposit
       security:
         - bearerAuth: []
@@ -1107,6 +1200,41 @@ paths:
         '409':
           $ref: '#/components/responses/ConflictError'
 
+  /owner/access-check:
+    get:
+      tags: [Owner Operations]
+      summary: Kiểm tra quyền quản lý sân
+      description: Trả về vai trò khi token hợp lệ và tài khoản có quyền `OWNER`.
+      operationId: checkOwnerAccess
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Tài khoản có quyền quản lý sân
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponseBase'
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        type: object
+                        required: [role]
+                        properties:
+                          role:
+                            type: string
+                            enum: [OWNER]
+              example:
+                success: true
+                message: Truy cập quyền chủ sân hợp lệ
+                data: { role: OWNER }
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
   /owner/stats:
     get:
       tags: [Reports]
@@ -1185,6 +1313,15 @@ components:
       bearerFormat: JWT
 
   parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: |
+        Dùng lại cùng UUID khi gửi lại một giao dịch để tránh ghi nhận hai lần.
+        Nếu có cả hai, máy chủ ưu tiên giá trị trong header hơn `requestId` trong nội dung yêu cầu.
+      schema:
+        type: string
+        format: uuid
     FieldIdPath:
       name: id
       in: path
@@ -1209,6 +1346,19 @@ components:
         type: string
         enum: [all, next, playing, checkout, history, cancelled]
         default: all
+
+  requestBodies:
+    QrDeposit:
+      required: false
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              requestId:
+                type: string
+                format: uuid
+                description: Mã giao dịch dùng khi không gửi header Idempotency-Key.
 
   responses:
     ValidationError:
@@ -1271,6 +1421,11 @@ components:
               code: BOOKING_CONFLICT
 
   schemas:
+    ConnectionStatus:
+      type: string
+      description: Trạng thái kết nối với dịch vụ. Giá trị `skipped` cho biết hệ thống đã bỏ qua bước kiểm tra.
+      enum: [up, down, not_configured, skipped]
+
     ApiResponseBase:
       type: object
       required: [success]
@@ -1693,13 +1848,13 @@ components:
       type: string
       description: |
         - `TEMP_LOCKED`: Tạm khóa giữ chỗ tối đa 10 phút chờ thanh toán QR
-        - `PENDING_CONFIRMATION`: Chờ xác nhận (đặt cọc tại sân)
-        - `CONFIRMED`: Đã xác nhận & đã đặt cọc
+        - `PENDING_CONFIRMATION`: Chờ quản lý xác nhận lịch. Đơn có thể đã thu cọc tại sân.
+        - `CONFIRMED`: Lịch đã được xác nhận. Kiểm tra `paid >= bill.deposit` để biết đã thu đủ cọc hay chưa.
         - `IN_USE`: Đang sử dụng (đã check-in)
         - `PENDING_PAYMENT`: Đã trả sân, chờ thu đủ tiền còn lại
         - `COMPLETED`: Hoàn thành & đã thanh toán đủ
         - `CANCELLED`: Đã hủy bởi khách hàng hoặc quản lý
-        - `EXPIRED`: Hết hạn tạm khóa (worker tự động hủy & giải phóng slot)
+        - `EXPIRED`: Đã hết thời gian giữ chỗ QR hoặc đã hết giờ thuê mà đơn vẫn chờ xác nhận và chưa thu tiền.
       enum:
         - TEMP_LOCKED
         - PENDING_CONFIRMATION
@@ -1872,12 +2027,12 @@ components:
           type: string
           format: date-time
           nullable: true
-          description: Thời điểm hết hạn giữ chỗ tạm khóa (chỉ có khi `status = TEMP_LOCKED`)
+          description: Mốc hết hạn giữ chỗ QR. Chỉ dùng để đếm ngược khi đơn đang ở trạng thái `TEMP_LOCKED`.
           example: '2026-12-17T07:40:00.000Z'
         cancelReason:
           type: string
           nullable: true
-          description: Lý do hủy hoặc hết hạn tạm khóa
+          description: Lý do hủy hoặc hết hạn đơn, nếu có
           example: Hết thời gian giữ chỗ QR (10 phút)
         createdAt:
           type: string

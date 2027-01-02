@@ -1,4 +1,4 @@
-// Chạy từ thư mục gốc repo. Chỉ --setup được phép tạo cấu trúc.
+// Chỉ chế độ --setup mới tạo bảng.
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -29,7 +29,7 @@ async function setup(config, sql, cli) {
     )).recordset.map(row => row.name);
     const current = await tables();
     if (current.length === 0) {
-      // Sinh DDL từ schema gốc chỉ khi chưa có bảng. Không dùng db push trên DB có dữ liệu.
+      // Chỉ sinh cấu trúc gốc khi chưa có bảng để giữ các bảng mở rộng đã tạo.
       const ddl = execFileSync(process.execPath, [cli, 'migrate', 'diff', '--from-empty',
         '--to-schema-datamodel', 'prisma/schema.prisma', '--script'], { cwd: backend, encoding: 'utf8' });
       await pool.request().batch(ddl);

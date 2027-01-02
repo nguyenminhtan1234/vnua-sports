@@ -3,7 +3,6 @@
     padding: 24px 0 80px;
 }
 
-/* Ảnh banner */
 .banner
 {
     background-repeat: no-repeat;
@@ -96,7 +95,7 @@
     text-underline-offset: 4px;
 }
 
-/* Cùng một bộ màu cho ô lịch và chú thích */
+/* Màu trạng thái dùng chung cho lịch và chú thích */
 .state0
 {
     --bg: #eef9ec;
@@ -179,7 +178,7 @@
     display: none;
 }
 
-/* Hai ô trong mỗi giờ. Cố định cột tên sân khi cuộn ngang. */
+/* Mỗi cột ứng với 30 phút. Cố định tên sân khi cuộn ngang. */
 .scroll
 {
     overflow-x: auto;
@@ -298,7 +297,7 @@ thead small
     content: "✓";
 }
 
-/* Tổng tiền và các thao tác của lần đặt hiện tại */
+/* Tóm tắt lượt đặt */
 .checkout,
 .selection
 {
@@ -352,7 +351,7 @@ thead small
     background: #cbf59b;
 }
 
-/* Bảng giá mở ngay trên lịch */
+/* Bảng giá */
 #prices
 {
     padding: 0;

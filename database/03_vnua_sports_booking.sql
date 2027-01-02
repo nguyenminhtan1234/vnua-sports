@@ -1,6 +1,6 @@
--- Mở rộng database vnua_sports đã có 4 bảng do Prisma tạo.
--- Chạy nguyên file trong một kết nối riêng, không chạy kèm 01/02 của QLSANBONG.
--- Chỉ thêm cấu trúc. Tiền tính bằng VND, thời điểm datetime2 ghi theo UTC.
+-- Mở rộng bốn bảng gốc của vnua_sports do Prisma tạo.
+-- Chạy toàn bộ tệp trong một kết nối riêng đến vnua_sports.
+-- Tiền tính bằng đồng, thời điểm datetime2 lưu theo UTC.
 SET XACT_ABORT ON;
 SET NOCOUNT ON;
 IF DB_NAME() <> N'vnua_sports'
@@ -20,7 +20,7 @@ BEGIN TRY
         OR OBJECT_ID(N'dbo.bookings', N'U') IS NULL OR OBJECT_ID(N'dbo.booking_slots', N'U') IS NULL
         THROW 51003, N'Thiếu bảng gốc của vnua_sports.', 1;
 
-    -- Cho phép BE hiện tại tiếp tục ghi đơn chưa có dữ liệu thanh toán.
+    -- Các cột mới cho phép NULL để giữ các đơn cũ chưa có thông tin thanh toán.
     IF COL_LENGTH('dbo.fields','address') IS NULL
         ALTER TABLE dbo.fields ADD address nvarchar(255) NULL;
     IF COL_LENGTH('dbo.bookings','contact_name') IS NULL
@@ -42,7 +42,7 @@ BEGIN TRY
     IF COL_LENGTH('dbo.bookings','checked_out_at') IS NULL
         ALTER TABLE dbo.bookings ADD checked_out_at datetime2(3) NULL;
 
-    -- Biên dịch sau khi SQL Server đã thêm cột trong cùng giao dịch.
+    -- Dùng EXEC để SQL Server nhận các cột vừa thêm trong cùng giao dịch.
     IF OBJECT_ID('dbo.CK_bookings_original_total', 'C') IS NULL
         EXEC(N'ALTER TABLE dbo.bookings WITH CHECK ADD CONSTRAINT CK_bookings_original_total CHECK (original_total >= 0)');
     IF OBJECT_ID('dbo.CK_bookings_deposit', 'C') IS NULL
@@ -75,7 +75,7 @@ BEGIN TRY
             is_active bit NOT NULL CONSTRAINT DF_services_active DEFAULT (1)
         );
 
-    -- Mỗi ô dài 30 phút tính từ 06h. Lưu giá tại lúc đặt để giữ lịch sử.
+    -- Ô đầu tiên bắt đầu lúc 06:00, mỗi ô dài 30 phút. Lưu đơn giá khi đặt.
     IF OBJECT_ID('dbo.booking_lines','U') IS NULL
         CREATE TABLE dbo.booking_lines (
             id int IDENTITY(1,1) NOT NULL CONSTRAINT PK_booking_lines PRIMARY KEY,
@@ -103,7 +103,7 @@ BEGIN TRY
             phase varchar(12) NOT NULL CONSTRAINT CK_booking_extras_phase CHECK (phase IN ('PREORDER','ON_SITE'))
         );
 
-    -- Ứng dụng dùng lại request_id khi gửi lại cùng một yêu cầu.
+    -- Dùng lại request_id khi gửi lại giao dịch để tránh ghi nhận hai lần.
     IF OBJECT_ID('dbo.payments','U') IS NULL
         CREATE TABLE dbo.payments (
             id int IDENTITY(1,1) NOT NULL CONSTRAINT PK_payments PRIMARY KEY,

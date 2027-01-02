@@ -7,7 +7,7 @@ const SEED_FIELDS = [
 ];
 
 export async function seedCatalog(db) {
-  // Giữ mã sân trùng với danh mục dự phòng trên FE, không ghi đè sân đã có.
+  // Dùng cùng mã sân với frontend/data/fields.json và giữ nguyên sân đã có.
   for (const field of SEED_FIELDS) {
     await db.query(
       `IF NOT EXISTS (SELECT 1 FROM fields WHERE id = @p1 OR name = @p2)

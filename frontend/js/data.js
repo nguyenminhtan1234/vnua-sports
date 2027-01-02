@@ -55,7 +55,7 @@ export function dateTime(value)
     return new Date(value).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
 }
 
-// Các bộ chọn ngày cần ngày, giờ trên đồng hồ Việt Nam dù trình duyệt ở múi giờ khác.
+// Dùng giờ Việt Nam kể cả khi trình duyệt ở múi giờ khác.
 export function vietnamNow()
 {
     const vn = new Date(Date.now() + 7 * 3600000);
@@ -72,7 +72,7 @@ export function isDuration(minutes)
     return minutes >= durations[0] && minutes <= (closeHour - openHour) * 60 && minutes % 30 === 0;
 }
 
-// Khi tải lại lịch vẫn cho giữ lựa chọn tạm chỉ có một ô.
+// Một ô trống có thể được chọn tạm dù chưa đủ thời lượng đặt.
 export function isFree(field, start, end)
 {
     for (let hour = start; hour < end; hour += hourStep)
@@ -94,7 +94,7 @@ export function pad(number)
     return String(number).padStart(2, '0');
 }
 
-// Ngày theo giờ địa phương để không bị lệch ngày khi chuyển trang.
+// Lấy ngày trên lịch, tránh lệch ngày khi đổi sang UTC.
 export function dateKey(date)
 {
     return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
@@ -180,7 +180,7 @@ export function isExpired(order)
 let calendar = { slots: new Map() };
 export const slotState = { free: 0, booked: 1, maintenance: 2, inUse: 3, past: 4, held: 5, unknown: 6 };
 
-// Lịch chung của khách và quản lý. Ô thiếu dữ liệu không được coi là trống.
+// Ô thiếu dữ liệu trên lịch được coi là chưa rõ trạng thái.
 export async function getSchedule(date)
 {
     const key = dateKey(date);
@@ -219,13 +219,13 @@ export function getState(field, hour)
     return calendar.midnight + hour * 3600000 < minute ? slotState.past : state;
 }
 
-// Giữ cùng mã cho lần thử lại sau lỗi mạng để tránh thu tiền hai lần.
+// Dùng lại mã yêu cầu sau lỗi mạng để tránh ghi nhận thanh toán hai lần.
 const requests = new Map();
 
 function requestId()
 {
     if (crypto.randomUUID) return crypto.randomUUID();
-    // getRandomValues vẫn dùng được khi demo qua HTTP trong mạng nội bộ.
+    // Dự phòng khi trình duyệt không hỗ trợ randomUUID trên HTTP.
     const bytes = crypto.getRandomValues(new Uint8Array(16));
     bytes[6] = (bytes[6] & 15) | 64;
     bytes[8] = (bytes[8] & 63) | 128;
@@ -264,7 +264,7 @@ export async function loadFields()
     }
     catch (error)
     {
-        // Chỉ trang chủ được xem bản dự phòng. Lịch và giao dịch luôn cần máy chủ.
+        // Chỉ trang chủ dùng danh mục dự phòng khi mất kết nối hoặc máy chủ báo lỗi.
         if (page !== 'home' || (error.status && error.status < 500)) throw error;
         const response = await fetch(root + 'data/fields.json', { cache: 'no-store' });
         if (!response.ok) throw error;

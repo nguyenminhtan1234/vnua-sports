@@ -122,7 +122,7 @@ function normalizeBookingInput(body = {}) {
 
   const windowInfo = normalizeSlotWindow(body);
 
-  // Client cũ có thể bỏ qua expectedBill. Nếu gửi, phải đối chiếu đủ cả hai số tiền.
+  // Các phiên bản cũ có thể không gửi expectedBill.
   const { expectedBill } = body;
   if (expectedBill !== undefined && (
     !Number.isSafeInteger(expectedBill?.total) || expectedBill.total < 0 ||
@@ -334,9 +334,6 @@ function isTempHoldExpired(row, nowDate) {
   );
 }
 
-/**
- * Adapter transaction mặc định cho SQL Server (`mssql`).
- */
 async function createSqlServerTx() {
   const pool = await getPool();
   const tx = new sql.Transaction(pool);
@@ -420,7 +417,7 @@ export function createBookingService(
 
   async function loadBookingDetails(executor, ids) {
     const details = new Map(ids.map(id => [id, { lines: [], extras: [], payments: [] }]));
-    // Chia lô để tránh giới hạn số tham số SQL Server khi quản lý xem nhiều phiếu.
+    // Chia lô để tránh vượt giới hạn tham số của SQL Server.
     for (let i = 0; i < ids.length; i += 1000) {
       const batch = ids.slice(i, i + 1000);
       const params = batch.map((_, index) => '@p' + (index + 1)).join(', ');
@@ -521,7 +518,7 @@ export function createBookingService(
   }
 
   async function lockBookingByCode(tx, normalizedCode) {
-    // Đọc field_id không khóa trước (field_id bất biến) để đảm bảo thứ tự khóa fields -> bookings.
+    // field_id cố định nên có thể đọc trước để luôn khóa sân trước khi khóa đơn.
     const lookupRes = await runRead('SELECT id, field_id, user_id FROM bookings WHERE code = @p1', [
       normalizedCode,
     ]);
@@ -637,7 +634,7 @@ export function createBookingService(
         throw new AppError(400, 'status lọc không hợp lệ');
       }
       if (status === 'EXPIRED') {
-        // Xét cả đơn vừa hết hạn mà Worker chưa quét, sau đó lọc lại theo trạng thái mới.
+        // Cập nhật đơn hết hạn trước khi lọc theo trạng thái.
         conditions.push("b.status IN ('EXPIRED', 'TEMP_LOCKED', 'PENDING_CONFIRMATION')");
       } else {
         params.push(status);
@@ -690,9 +687,8 @@ export function createBookingService(
     return hydrateBookingList(rows);
   }
 
-  // Cả đặt mới và nhận sớm đều phải giữ khóa dòng sân trước khi kiểm tra các ô giờ.
+  // Đặt sân và nhận sân sớm đều phải khóa dòng sân trước khi kiểm tra lịch.
   async function checkSlots(tx, input, currentNow) {
-    // Xây dựng danh sách tham số IN (@p3, @p4, ...) cho T-SQL
     const slotPlaceholders = input.slotIndices.map((_, i) => `@p${i + 3}`).join(', ');
     const existingSlotsRes = await tx.query(
       `SELECT bs.id, bs.slot_index, bs.status, b.id AS booking_id, b.hold_expires_at
@@ -750,7 +746,6 @@ export function createBookingService(
 
     try {
       return await runTx(async (tx) => {
-        // Khóa dòng sân trong transaction SQL Server bằng WITH (UPDLOCK, ROWLOCK)
         const fieldRes = await tx.query(
           'SELECT id, name, status FROM fields WITH (UPDLOCK, ROWLOCK) WHERE id = @p1',
           [input.fieldId]
@@ -764,7 +759,7 @@ export function createBookingService(
           throw new AppError(409, 'Sân đang bảo trì, không thể đặt');
         }
 
-        // Tính giá hoàn toàn ở Backend trong cùng transaction (bỏ qua giá từ client).
+        // Tính lại giá trong giao dịch vì bảng giá có thể đã đổi sau khi báo giá.
         const rates = await pricingService.getFieldRates(input.fieldId, tx);
         const servicesCatalog = await pricingService.getServices(tx);
         const { bill, segments, serviceLines: preorderServiceLines } = buildBookingBill({
@@ -787,11 +782,11 @@ export function createBookingService(
 
         const currentNow = now();
         const { startUtcMs } = getBookingTimeBoundsUtc(input.bookingDate, input.startHour, input.minutes);
-        // Cùng độ chính xác đến phút như lịch sân, sau khi lấy khóa sân.
+        // Lấy giờ sau khi chờ khóa và làm tròn đến phút như trên lịch.
         if (startUtcMs < Math.floor(currentNow.getTime() / 60000) * 60000) {
           throw new AppError(400, 'Không thể đặt sân vào ngày hoặc giờ đã qua');
         }
-        // Quá giờ chưa trả sân: không nhận đơn vào ô hiện tại, vẫn cho đặt các ô tiếp theo.
+        // Sân chưa trả chỉ chặn ô hiện tại khi quá giờ.
         if (startUtcMs <= currentNow.getTime()) {
           const occupied = await tx.query(
             "SELECT TOP 1 id FROM bookings WHERE field_id = @p1 AND status = 'IN_USE'", [input.fieldId]);
@@ -1129,7 +1124,7 @@ export function createBookingService(
         throw new AppError(409, 'Sân đang có đơn khác ở trạng thái đang sử dụng');
       }
 
-      // Chỉ giữ thêm các ô trống từ lúc nhận đến giờ đặt. Không thay đổi giá và thời lượng thuê.
+      // Nhận sớm chỉ giữ thêm ô trống, không tính thêm tiền thuê.
       const opening = getBookingTimeBoundsUtc(booking.booking_date, OPEN_HOUR, 0).startUtcMs;
       const first = Math.max(0, Math.floor((currentNow.getTime() - opening) / 1800000));
       const bookedStart = Math.round((Number(booking.start_hour) - OPEN_HOUR) * 2);

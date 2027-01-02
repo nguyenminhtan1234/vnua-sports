@@ -20,9 +20,7 @@ const DEFAULT_ALLOWED_ORIGINS = [
   'http://127.0.0.1',
 ];
 
-/**
- * Chuẩn hóa chuỗi origin về dạng `scheme://host[:port]` (loại bỏ path/query/hash như `/pages/auth#login`).
- */
+// Chỉ so sánh origin, bỏ đường dẫn và tham số nếu cấu hình chứa URL đầy đủ.
 export function normalizeOrigin(value) {
   const trimmed = String(value || '').trim();
   if (!trimmed) return null;
@@ -64,7 +62,7 @@ export function createApp({
   app.use(
     cors({
       origin(origin, callback) {
-        // Cho phép request cùng origin, curl, healthcheck nội bộ không gửi Origin header.
+        // Healthcheck nội bộ có thể không gửi Origin.
         if (!origin) return callback(null, true);
         if (allowAllOrigins) return callback(null, true);
 
@@ -82,7 +80,6 @@ export function createApp({
 
   app.use('/api', createApiRouter({ authService, bookingService, pricingService, statsService, fieldService, serviceService, healthCheck }));
 
-  // Phục vụ trực tiếp Frontend trên cùng 1 cổng khi chạy Express đơn lẻ (go-live 1 tiến trình).
   const serveStatic = process.env.SERVE_FRONTEND !== 'false';
   const frontendDir = process.env.FRONTEND_DIR
     ? path.resolve(process.env.FRONTEND_DIR)

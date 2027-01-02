@@ -78,7 +78,7 @@ function showOrders()
         rows.push({ order, group: category, time: startTime(order.date, order.hour) });
     }
 
-    // Nếu trùng giờ, ưu tiên đơn tạo sau. Lịch sắp tới xếp từ gần đến xa.
+    // Lịch sắp tới xếp từ gần đến xa. Nếu trùng giờ, đơn tạo trước đứng trước.
     rows.reverse();
     const direction = group === 'next' ? 1 : -1;
     rows.sort((a, b) => direction * (a.time - b.time));
@@ -108,7 +108,7 @@ function showOrder(order)
     if (!details.open) details.showModal();
 }
 
-// Kiểm tra trước khi hiện nút nhận sân. Máy chủ vẫn kiểm tra lại khi bấm.
+// Kiểm tra này chỉ ẩn hoặc hiện nút. Máy chủ kiểm tra lại khi nhận sân.
 function checkInLabel(order, now)
 {
     if (order.date !== dateKey(vietnamNow()) || endTime(order) <= now) return '';
@@ -213,7 +213,7 @@ function cancelOrder(order, commands)
 
 function editExtras(order, commands)
 {
-    // PUT thay thế toàn bộ dịch vụ phát sinh. Không được vô tình xóa món đã ngừng bán.
+    // PUT thay toàn bộ danh sách, nên phải giữ cả món đã ngừng bán.
     if (order.bill.added?.some(item =>
         !services.some(service => service.id === item.serviceId && service.isActive)))
     {
@@ -306,7 +306,7 @@ export function initOrders(onChange)
         }
         finally { loading = false; }
     }
-    // Cập nhật các trang đang mở mà không tải lại biểu mẫu đang nhập.
+    // Cập nhật phiếu ngay khi hết hạn, không chờ lần tải danh sách tiếp theo.
     for (const order of bookings)
     {
         if (order.status !== 'TEMP_LOCKED' || !order.holdExpiresAt || isExpired(order)) continue;
@@ -317,7 +317,7 @@ export function initOrders(onChange)
     }
 
     document.addEventListener('visibilitychange', reload);
-    // Trang quản lý tự chọn chu kỳ theo mục đang xem.
+    // Trang quản lý đặt chu kỳ riêng cho từng mục.
     if (page !== 'admin') setInterval(reload, 30000);
     return reload;
 }

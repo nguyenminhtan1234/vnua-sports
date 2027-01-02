@@ -2,10 +2,7 @@ import sql from 'mssql';
 
 let poolPromise;
 
-/**
- * Chuyển đổi DATABASE_URL dạng Prisma SQL Server (`sqlserver://host:port;database=...;user=...;password=...`)
- * sang config object của thư viện `mssql`.
- */
+// Dùng chung DATABASE_URL của Prisma cho thư viện mssql.
 export function parseSqlServerUrl(url) {
   if (!url) {
     throw new Error('DATABASE_URL is not configured');
@@ -59,10 +56,7 @@ export async function getPool() {
   return poolPromise;
 }
 
-/**
- * Thực thi truy vấn T-SQL với tham số vị trí (`@p1`, `@p2`, ...)
- * và trả về `{ rows }` để thống nhất interface với các service.
- */
+// Tham số trong câu SQL được đánh số từ @p1.
 export async function query(text, params = [], executor = null) {
   const target = executor || (await getPool());
   const request = target.request();

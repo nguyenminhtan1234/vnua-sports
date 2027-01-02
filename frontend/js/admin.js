@@ -141,7 +141,7 @@ async function showStatus()
         if (version !== statusVersion) return;
         container.innerHTML = fields.map(field => {
             const state = slots.get(field.id)?.get(hour) ?? slotState.unknown;
-            // Ô hiện tại đã qua giờ bắt đầu vẫn có thể trống tại quầy.
+            // Tại quầy, ô đã bắt đầu nhưng chưa có người chơi vẫn tính là trống.
             const status = overdue.has(field.id) ? 'Quá giờ · Chưa trả sân'
                 : hour < openHour || hour >= closeHour ? 'Ngoài giờ'
                 : states[state === slotState.past ? slotState.free : state];
@@ -197,7 +197,6 @@ function editService(item)
     });
 }
 
-// Bộ chọn sân dùng chung cho bảng giá và thống kê.
 const reportField = byId('reportField');
 
 function fillFields(select, rows = fields)
@@ -210,7 +209,7 @@ function fillFields(select, rows = fields)
     if (value && Array.from(select.options).some(option => option.value === value)) select.value = value;
 }
 
-// Mỗi sân có hai nhóm ngày, mỗi nhóm có ba đơn giá theo giờ.
+// Ba mức giá ngày thường và ba mức giá cuối tuần.
 function showRates()
 {
     const field = fields.find(item => item.id === Number(rateField.value));
@@ -435,7 +434,7 @@ function initReports()
     }
 }
 
-// Đồng bộ danh mục khi trở về từ tab khác, giữ nguyên biểu mẫu đang nhập.
+// Khi quay lại tab, cập nhật danh mục nhưng giữ dữ liệu đang nhập.
 async function reloadCatalog()
 {
     if (document.hidden || document.querySelector('dialog[open]')) return;

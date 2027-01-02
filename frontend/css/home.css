@@ -1,4 +1,4 @@
-/* Ảnh sân tùy chọn nằm dưới lớp phủ. Khi chưa có ảnh, giữ nền xanh. */
+/* Nền xanh dự phòng khi ảnh sân chưa tải. */
 .hero
 {
     margin-top: 20px;
@@ -69,7 +69,7 @@ h1 span
     background: var(--lime);
 }
 
-/* Giữ bộ chọn ngày gốc của trình duyệt, hiển thị nhãn ngày bằng tiếng Việt */
+/* Dùng bộ chọn ngày của trình duyệt với nhãn tiếng Việt. */
 svg
 {
     width: 17px;
@@ -84,7 +84,6 @@ svg
 .search
 {
     display: grid;
-    /* Ba ô chọn và nút tìm sân nằm trên cùng một hàng. */
     grid-template-columns: 1.2fr 1fr 1fr 66px;
     width: min(660px, 100%);
     margin-top: 36px;
